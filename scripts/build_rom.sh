@@ -108,6 +108,10 @@ sudo cp "$ROOT_DIR/system_mods/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/e
 sudo cp "$ROOT_DIR/system_mods/vendor/etc/fg_config_xpwr.bin" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
 sudo chmod 0644 "$SYS_PREFIX/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
 
+# Remove build/source trees if an older kernel artifact dereferenced them, strip .ko, and replace ISO modules
+sudo rm -rf "$KERNEL_OUT/modules/lib/modules/"*/build "$KERNEL_OUT/modules/lib/modules/"*/source
+find "$KERNEL_OUT/modules/lib/modules" -name "*.ko" -exec strip --strip-unneeded {} + 2>/dev/null || true
+sudo rm -rf "$SYS_PREFIX/lib/modules/"4.19*
 sudo cp -a "$KERNEL_OUT/modules/lib/modules/"* "$SYS_PREFIX/lib/modules/"
 
 # Build compact 1920 MiB ext4 image (491520 * 4096 = 1.875 GiB, safely < 2.0 GiB mmcblk0p15)

@@ -27,7 +27,8 @@ make -j"$(nproc)" ARCH=x86 CC="$CC_BIN" HOSTCC="$CC_BIN" bzImage modules
 
 rm -rf "$OUT_DIR/modules"
 mkdir -p "$OUT_DIR/modules"
-make ARCH=x86 INSTALL_MOD_PATH="$OUT_DIR/modules" modules_install
+make ARCH=x86 INSTALL_MOD_PATH="$OUT_DIR/modules" INSTALL_MOD_STRIP=1 modules_install
+rm -f "$OUT_DIR/modules/lib/modules/"*/build "$OUT_DIR/modules/lib/modules/"*/source
 cp arch/x86/boot/bzImage "$OUT_DIR/bzImage"
 popd >/dev/null
 
