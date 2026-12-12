@@ -8,6 +8,9 @@ OVERLAY_OUT="${OVERLAY_OUT:-$ROOT_DIR/out/overlay_out}"
 RELEASE_DIR="$ROOT_DIR/out/ROM_ANDROID_8.1_GO_TR10RS1"
 ISO_URL="${ISO_URL:-https://sourceforge.net/projects/android-x86/files/Release%208.1/android-x86-8.1-r6.iso/download}"
 BASE_ZIP_URL="${BASE_ZIP_URL:-https://github.com/PotatoCharge/ROM-Android-6.0-TR10RS1/releases/download/v1.1/ROM.ANDROID.6.0.TR10RS1.zip}"
+BROMITE_URL="${BROMITE_URL:-https://github.com/bromite/bromite/releases/download/108.0.5359.156/x86_SystemWebView.apk}"
+FDROID_URL="${FDROID_URL:-https://f-droid.org/F-Droid.apk}"
+AURORA_URL="${AURORA_URL:-https://f-droid.org/repo/com.aurora.store_76.apk}"
 
 rm -rf "$WORK_DIR" "$RELEASE_DIR"
 mkdir -p "$WORK_DIR/iso" "$WORK_DIR/mnt_sys" "$WORK_DIR/ramdisk" "$RELEASE_DIR"
@@ -17,7 +20,7 @@ test -s "$KERNEL_OUT/bzImage"
 test -s "$KERNEL_OUT/acpi_override.cpio"
 test -s "$OVERLAY_OUT/TR10RS1GoFrameworkOverlay.apk"
 
-echo "[2/7] Downloading Android-x86 8.1-r6 ISO & TR10RS1 base bootloader images..."
+echo "[2/7] Downloading Android-x86 8.1-r6 ISO, TR10RS1 base images, WebView & FOSS stores..."
 DL_DIR="${DL_DIR:-$ROOT_DIR/work/downloads}"
 mkdir -p "$DL_DIR"
 if [ ! -s "$DL_DIR/android-x86-8.1-r6.iso" ]; then
@@ -25,6 +28,15 @@ if [ ! -s "$DL_DIR/android-x86-8.1-r6.iso" ]; then
 fi
 if [ ! -s "$DL_DIR/base60.zip" ]; then
   curl -fL --retry 3 -o "$DL_DIR/base60.zip" "$BASE_ZIP_URL"
+fi
+if [ ! -s "$DL_DIR/x86_SystemWebView.apk" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/x86_SystemWebView.apk" "$BROMITE_URL"
+fi
+if [ ! -s "$DL_DIR/FDroid.apk" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/FDroid.apk" "$FDROID_URL"
+fi
+if [ ! -s "$DL_DIR/AuroraStore.apk" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/AuroraStore.apk" "$AURORA_URL"
 fi
 
 echo "[3/7] Extracting Android-x86 8.1-r6 system.img & ramdisk.img..."
@@ -42,7 +54,7 @@ unzip -q -j "$DL_DIR/base60.zip" \
   -d "$RELEASE_DIR"
 rm -f "$DL_DIR/base60.zip"
 
-echo "[5/7] Customizing system.img for Android 8.1 Go (TR10RS1)..."
+echo "[5/7] Customizing system.img for Android 8.1 Go (TR10RS1, sin GApps)..."
 sudo mount -o loop,rw "$WORK_DIR/system_raw.img" "$WORK_DIR/mnt_sys"
 
 SYS_PREFIX="$WORK_DIR/mnt_sys/system"
@@ -51,12 +63,28 @@ if ! sudo test -f "$SYS_PREFIX/build.prop" && sudo test -f "$WORK_DIR/mnt_sys/bu
 fi
 sudo test -f "$SYS_PREFIX/build.prop" || { echo "Error: build.prop not found in system.img" >&2; exit 1; }
 
-# Debloat APKs listed in debloat_list.txt
+# Debloat Google Apps, telephony, telemetry, and heavy apps
 while IFS= read -r line; do
   pkg="$(printf '%s' "$line" | sed 's/#.*//' | xargs)"
   [ -z "$pkg" ] && continue
   sudo rm -rf "$SYS_PREFIX/app/$pkg" "$SYS_PREFIX/priv-app/$pkg"
 done < "$ROOT_DIR/system_mods/debloat_list.txt"
+
+# Verify zero GMS / Google bloat remains
+for g in GmsCore Phonesky GoogleServicesFramework GoogleLoginService SetupWizard Velvet Chrome WebViewGoogle; do
+  if sudo test -d "$SYS_PREFIX/app/$g" || sudo test -d "$SYS_PREFIX/priv-app/$g"; then
+    echo "Error: Google package $g was not removed!" >&2
+    exit 1
+  fi
+done
+
+# Install Bromite SystemWebView (x86), F-Droid, and Aurora Store
+sudo mkdir -p "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore"
+sudo cp "$DL_DIR/x86_SystemWebView.apk" "$SYS_PREFIX/app/webview/webview.apk"
+sudo cp "$DL_DIR/FDroid.apk" "$SYS_PREFIX/app/FDroid/FDroid.apk"
+sudo cp "$DL_DIR/AuroraStore.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk"
+sudo chmod 0755 "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore"
+sudo chmod 0644 "$SYS_PREFIX/app/webview/webview.apk" "$SYS_PREFIX/app/FDroid/FDroid.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk"
 
 # Merge build.prop cleanly (override existing keys, append new ones)
 sudo python3 - "$SYS_PREFIX/build.prop" "$ROOT_DIR/system_mods/build_go_append.prop" "$WORK_DIR/build.prop.new" <<'PY'
@@ -99,16 +127,17 @@ PY
 sudo cp "$WORK_DIR/build.prop.new" "$SYS_PREFIX/build.prop"
 sudo chmod 0644 "$SYS_PREFIX/build.prop"
 
-# Install RRO overlay, vendor configs, and 4.19 kernel modules
+# Install RRO overlay, vendor hardware init/configs, and 4.19 kernel modules
 sudo mkdir -p "$SYS_PREFIX/vendor/overlay" "$SYS_PREFIX/vendor/etc" "$SYS_PREFIX/lib/modules"
 sudo cp "$OVERLAY_OUT/TR10RS1GoFrameworkOverlay.apk" "$SYS_PREFIX/vendor/overlay/TR10RS1GoFrameworkOverlay.apk"
 sudo chmod 0644 "$SYS_PREFIX/vendor/overlay/TR10RS1GoFrameworkOverlay.apk"
 
+sudo cp "$ROOT_DIR/system_mods/vendor/etc/init.sh" "$SYS_PREFIX/vendor/etc/init.sh"
 sudo cp "$ROOT_DIR/system_mods/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/mixer_paths.xml"
 sudo cp "$ROOT_DIR/system_mods/vendor/etc/fg_config_xpwr.bin" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
+sudo chmod 0755 "$SYS_PREFIX/vendor/etc/init.sh"
 sudo chmod 0644 "$SYS_PREFIX/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
 
-# Remove build/source trees if an older kernel artifact dereferenced them, strip .ko, and replace ISO modules
 sudo rm -rf "$KERNEL_OUT/modules/lib/modules/"*/build "$KERNEL_OUT/modules/lib/modules/"*/source
 find "$KERNEL_OUT/modules/lib/modules" -name "*.ko" -exec strip --strip-unneeded {} + 2>/dev/null || true
 sudo rm -rf "$SYS_PREFIX/lib/modules/"4.19*
@@ -120,7 +149,7 @@ sudo mke2fs -t ext4 -d "$WORK_DIR/mnt_sys" -L system -m 0 -b 4096 "$WORK_DIR/sys
 sudo chmod 0644 "$WORK_DIR/system_clean.raw"
 sudo umount "$WORK_DIR/mnt_sys"
 rm -f "$WORK_DIR/system_raw.img"
-e2fsck -fy "$WORK_DIR/system_clean.raw" || true
+sudo e2fsck -fy "$WORK_DIR/system_clean.raw" || true
 
 echo "[6/7] Converting system.img to droidboot-compatible Sparse v1.0 (no FILL 0xCAC2)..."
 python3 "$ROOT_DIR/scripts/raw2simg_droidboot.py" "$WORK_DIR/system_clean.raw" "$RELEASE_DIR/system.img"
@@ -143,20 +172,20 @@ sudo chmod 0750 ./init.tr10rs1_go.rc
 
 BASE_INIT_RC=""
 for cand in init.android_x86.rc init.x86.rc; do
-  if [ -f "$cand" ]; then
+  if sudo test -f "$cand"; then
     BASE_INIT_RC="$cand"
     break
   fi
 done
-[ -n "$BASE_INIT_RC" ] || { echo "Error: base x86 init.rc not found in ramdisk" >&2; ls -la >&2; exit 1; }
+[ -n "$BASE_INIT_RC" ] || { echo "Error: base x86 init.rc not found in ramdisk" >&2; sudo ls -la >&2; exit 1; }
 sudo cp "$BASE_INIT_RC" ./init.TR10RS1_1.rc
-if ! grep -q "init.tr10rs1_go.rc" ./init.TR10RS1_1.rc; then
-  sudo sed -i '1i import /init.tr10rs1_go.rc' ./init.TR10RS1_1.rc
+if ! sudo grep -q "init.tr10rs1_go.rc" ./init.TR10RS1_1.rc; then
+  printf '\nimport /init.tr10rs1_go.rc\n' | sudo tee -a ./init.TR10RS1_1.rc >/dev/null
 fi
 sudo chmod 0750 ./init.TR10RS1_1.rc
 
 for uev in ueventd.android_x86.rc ueventd.x86.rc; do
-  if [ -f "$uev" ] && [ ! -f ueventd.TR10RS1_1.rc ]; then
+  if sudo test -f "$uev" && ! sudo test -f ueventd.TR10RS1_1.rc; then
     sudo cp "$uev" ./ueventd.TR10RS1_1.rc
     sudo chmod 0644 ./ueventd.TR10RS1_1.rc
     break

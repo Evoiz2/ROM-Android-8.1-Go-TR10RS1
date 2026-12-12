@@ -1,16 +1,46 @@
 # Carpetas de apps del sistema (bajo /system/app o /system/priv-app) a eliminar
-AnalyticsService
-HardwareCollector
+# Nota: Se conserva GooglePackageInstaller (original-package=com.android.packageinstaller)
+#       porque gestiona instalaciones APK y permisos en tiempo de ejecución sin usar GMS.
+
+# --- Google Apps & Servicios GMS (para compilación 100% sin GApps) ---
+Chrome
+WebViewGoogle
+GoogleCalendarSyncAdapter
+GoogleContactsSyncAdapter
+GoogleExtShared
+GooglePrintRecommendationService
+GmsCore
+GoogleBackupTransport
+GoogleExtServices
+GoogleFeedback
+GoogleLoginService
+GoogleOneTimeInitializer
+GooglePartnerSetup
+GoogleServicesFramework
+Phonesky
+SetupWizard
+Velvet
+
+# --- Telefonía / Módem (tablet solo Wi-Fi) ---
 Dialer
 TeleService
 Telecom
 TelephonyProvider
 MmsService
 CarrierConfig
+CarrierDefaultApp
 CellBroadcastReceiver
 CallLogBackup
 BasicSmsReceiver
+BlockedNumberProvider
 Stk
+
+# --- Telemetría y recopiladores Android-x86 ---
+AnalyticsService
+HardwareCollector
+
+# --- Bloatware gráfico, escritorio y servicios pesados en 1 GB RAM ---
+Taskbar
 LiveWallpapers
 LiveWallpapersPicker
 HoloSpiralWallpaper
@@ -18,12 +48,15 @@ Galaxy4
 PhaseBeam
 BasicDreams
 PhotoTable
+WallpaperBackup
+WallpaperPicker
 EasterEgg
 PrintSpooler
 BuiltInPrintService
 BluetoothMidiService
 ManagedProvisioning
 EmergencyInfo
+CompanionDeviceManager
 Email
 Exchange2
 RSSReader

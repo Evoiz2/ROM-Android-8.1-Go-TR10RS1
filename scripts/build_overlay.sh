@@ -5,11 +5,42 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/out/overlay_out}"
 OVERLAY_SRC="$ROOT_DIR/system_mods/overlay/TR10RS1GoFrameworkOverlay"
 WORK_DIR="$ROOT_DIR/work/overlay"
+DL_DIR="${DL_DIR:-$ROOT_DIR/work/downloads}"
+BROMITE_URL="${BROMITE_URL:-https://github.com/bromite/bromite/releases/download/108.0.5359.156/x86_SystemWebView.apk}"
 
 rm -rf "$WORK_DIR" "$OUT_DIR"
-mkdir -p "$WORK_DIR" "$OUT_DIR"
+mkdir -p "$WORK_DIR/src" "$OUT_DIR" "$DL_DIR"
+cp -a "$OVERLAY_SRC/." "$WORK_DIR/src/"
 
-# Locate android.jar, aapt, zipalign, apksigner on runner
+if [ ! -s "$DL_DIR/x86_SystemWebView.apk" ]; then
+  echo "Downloading Bromite x86 SystemWebView..."
+  curl -fL --retry 3 -o "$DL_DIR/x86_SystemWebView.apk" "$BROMITE_URL"
+fi
+
+BROMITE_SIG="$(python3 - "$DL_DIR/x86_SystemWebView.apk" <<'PY'
+import base64, re, subprocess, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    rsa = [n for n in z.namelist() if n.startswith("META-INF/") and n.endswith((".RSA", ".EC", ".DSA"))][0]
+    p = subprocess.run(["openssl", "pkcs7", "-inform", "DER", "-print_certs"], input=z.read(rsa), capture_output=True, check=True)
+m = re.search(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", p.stdout.decode(), re.S)
+assert m, "Certificate block not found in Bromite APK"
+b64 = "".join(m.group(1).split())
+print(base64.b64encode(base64.b64decode(b64)).decode())
+PY
+)"
+
+mkdir -p "$WORK_DIR/src/res/xml"
+cat > "$WORK_DIR/src/res/xml/config_webview_packages.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<webviewproviders>
+    <webviewprovider description="Bromite WebView" packageName="org.bromite.webview" availableByDefault="true">
+        <signature>$BROMITE_SIG</signature>
+    </webviewprovider>
+    <webviewprovider description="Android WebView" packageName="com.android.webview" availableByDefault="true">
+    </webviewprovider>
+</webviewproviders>
+EOF
+
 ANDROID_JAR=""
 for api in 27 28 29 30 33 34; do
   if [ -n "${ANDROID_HOME:-}" ] && [ -f "$ANDROID_HOME/platforms/android-$api/android.jar" ]; then
@@ -37,14 +68,13 @@ APKSIGNER="${BT_DIR:+$BT_DIR/apksigner}"
 echo "Using android.jar=$ANDROID_JAR"
 echo "Using aapt=$AAPT"
 
-"$AAPT" package -f -M "$OVERLAY_SRC/AndroidManifest.xml" \
-  -S "$OVERLAY_SRC/res" \
+"$AAPT" package -f -M "$WORK_DIR/src/AndroidManifest.xml" \
+  -S "$WORK_DIR/src/res" \
   -I "$ANDROID_JAR" \
   -F "$WORK_DIR/overlay_unaligned.apk"
 
 "$ZIPALIGN" -f 4 "$WORK_DIR/overlay_unaligned.apk" "$WORK_DIR/overlay_aligned.apk"
 
-# Generate ephemeral testkey if no keystore provided
 KEYSTORE="$WORK_DIR/testkey.jks"
 keytool -genkeypair -noprompt \
   -keystore "$KEYSTORE" -storepass android -keypass android \
