@@ -13,7 +13,7 @@ on:
 
 jobs:
   build-rom:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
@@ -33,7 +33,7 @@ jobs:
       - name: Install ROM & Kernel build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison flex libssl-dev libelf-dev acpica-tools cpio lzop build-essential gcc-multilib p7zip-full squashfs-tools e2fsprogs mkbootimg zip unzip curl python3
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev acpica-tools cpio lzop build-essential gcc-10-multilib p7zip-full squashfs-tools e2fsprogs mkbootimg zip unzip curl python3
 
       - name: Download prebuilt kernel artifact (if run_id provided)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '' }}
@@ -46,6 +46,8 @@ jobs:
 
       - name: Build Kernel 4.19 + ACPI SSDT (if not reused)
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '') }}
+        env:
+          CC_BIN: gcc-10
         run: |
           chmod +x scripts/build_kernel.sh
           ./scripts/build_kernel.sh

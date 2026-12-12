@@ -14,14 +14,16 @@ if [ ! -d "$LINUX_DIR/.git" ]; then
   git clone --depth=1 --branch "$KERNEL_BRANCH" "$KERNEL_REPO" "$LINUX_DIR"
 fi
 
-echo "[2/5] Configuring Android-x86 4.19 + TR10RS1 Go fragment..."
+CC_BIN="${CC_BIN:-gcc-10}"
+command -v "$CC_BIN" >/dev/null 2>&1 || CC_BIN=gcc
+echo "[2/5] Configuring Android-x86 4.19 + TR10RS1 Go fragment (CC=$CC_BIN)..."
 pushd "$LINUX_DIR" >/dev/null
-make ARCH=x86 android-x86_defconfig
+make ARCH=x86 CC="$CC_BIN" HOSTCC="$CC_BIN" android-x86_defconfig
 ./scripts/kconfig/merge_config.sh -m .config "$ROOT_DIR/kernel/tr10rs1_81go.fragment"
-make ARCH=x86 olddefconfig
+make ARCH=x86 CC="$CC_BIN" HOSTCC="$CC_BIN" olddefconfig
 
 echo "[3/5] Building bzImage and modules (ARCH=x86 32-bit)..."
-make -j"$(nproc)" ARCH=x86 bzImage modules
+make -j"$(nproc)" ARCH=x86 CC="$CC_BIN" HOSTCC="$CC_BIN" bzImage modules
 
 rm -rf "$OUT_DIR/modules"
 mkdir -p "$OUT_DIR/modules"

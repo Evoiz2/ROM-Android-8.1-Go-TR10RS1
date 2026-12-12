@@ -10,7 +10,7 @@ on:
 
 jobs:
   build-kernel:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -23,9 +23,11 @@ jobs:
       - name: Install kernel & ACPI build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison flex libssl-dev libelf-dev acpica-tools cpio lzop build-essential gcc-multilib
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev acpica-tools cpio lzop build-essential gcc-10-multilib
 
       - name: Build Kernel 4.19 + ACPI SSDT (GT9271)
+        env:
+          CC_BIN: gcc-10
         run: |
           chmod +x scripts/build_kernel.sh
           ./scripts/build_kernel.sh
