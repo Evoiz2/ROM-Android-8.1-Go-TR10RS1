@@ -34,6 +34,29 @@ jobs:
           sudo ls -1 /tmp/iso_check/mnt/priv-app /tmp/iso_check/mnt/system/priv-app 2>/dev/null || true
           echo "=== /system/vendor ==="
           sudo ls -la /tmp/iso_check/mnt/vendor /tmp/iso_check/mnt/system/vendor 2>/dev/null || true
-          echo "=== /system/etc/init.sh & alsa & bluetooth & sensors ==="
-          sudo ls -la /tmp/iso_check/mnt/etc/alsa /tmp/iso_check/mnt/usr/share/alsa/ucm /tmp/iso_check/mnt/vendor/lib/hw /tmp/iso_check/mnt/lib/hw 2>/dev/null || true
+          BT_DIR="$(ls -1d "$ANDROID_HOME/build-tools/"* 2>/dev/null | sort -V | tail -n1 || true)"
+          export PATH="$BT_DIR:$PATH"
+          echo "=== /system/etc/init.sh & vendor/etc/init.sh ==="
+          sudo cat /tmp/iso_check/mnt/etc/init.sh /tmp/iso_check/mnt/vendor/etc/init.sh 2>/dev/null || true
+          echo "=== /vendor/overlay ==="
+          sudo ls -la /tmp/iso_check/mnt/vendor/overlay 2>/dev/null || true
+          echo "=== framework-res config_webview_packages ==="
+          aapt d xmltree /tmp/iso_check/mnt/framework/framework-res.apk res/xml/config_webview_packages.xml 2>/dev/null || true
+          echo "=== GooglePackageInstaller manifest check ==="
+          aapt d badging /tmp/iso_check/mnt/priv-app/GooglePackageInstaller/GooglePackageInstaller.apk 2>/dev/null | head -n 30 || true
+          echo "=== Launcher3 ==="
+          aapt d badging /tmp/iso_check/mnt/priv-app/Launcher3/Launcher3.apk 2>/dev/null | head -n 15 || true
+          echo "=== Bromite x86 cert base64 ==="
+          curl -fL --retry 3 -o /tmp/iso_check/bromite.apk "https://github.com/bromite/bromite/releases/download/108.0.5359.156/x86_SystemWebView.apk"
+          python3 -c '
+import zipfile, subprocess, base64
+z = zipfile.ZipFile("/tmp/iso_check/bromite.apk")
+rsa = [n for n in z.namelist() if n.startswith("META-INF/") and n.endswith((".RSA",".EC",".DSA"))][0]
+data = z.read(rsa)
+p = subprocess.run(["openssl","pkcs7","-inform","DER","-print_certs"], input=data, capture_output=True, check=True)
+pem = p.stdout.decode()
+b64 = "".join(l for l in pem.splitlines() if not l.startswith("-") and l.strip())
+der = base64.b64decode(b64)
+print("BROMITE_SIG=" + base64.b64encode(der).decode())
+'
           sudo umount /tmp/iso_check/mnt
