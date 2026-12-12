@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mixer>
+  <!-- TR10RS1 Intel Bay Trail LPE SST + Realtek RT5640/RT5642 base defaults -->
+  <ctl name="LPE IHF mixer" value="None" />
+  <ctl name="LPE headset mixer" value="Mixed" />
+
+  <!-- Digital DAC1 path -->
+  <ctl name="DAC MIXL INF1 Switch" value="1" />
+  <ctl name="DAC MIXR INF1 Switch" value="1" />
+  <ctl name="Stereo DAC MIXL DAC L1 Switch" value="1" />
+  <ctl name="Stereo DAC MIXR DAC R1 Switch" value="1" />
+  <ctl name="DAC1 Playback Volume" value="175" />
+
+  <!-- Speaker analog path (off by default, enabled by 'speaker' path) -->
+  <ctl name="SPK MIXL DAC L1 Switch" value="1" />
+  <ctl name="SPK MIXR DAC R1 Switch" value="1" />
+  <ctl name="SPOL MIX SPKVOL L Switch" value="1" />
+  <ctl name="SPOR MIX SPKVOL R Switch" value="1" />
+  <ctl name="Speaker Playback Volume" value="34" />
+  <ctl name="Speaker Boost" value="4" />
+  <ctl name="Class D SPK Ratio Control" value="2.11x" />
+  <ctl name="Speaker Playback Switch" value="0" />
+  <ctl name="Ext Spk Switch" value="0" />
+
+  <!-- Headphone analog path (off by default, enabled by 'headphone' path) -->
+  <ctl name="HPO MIX HPVOL Switch" value="0" />
+  <ctl name="HPO MIX DAC1 Switch" value="0" />
+  <ctl name="HP Playback Volume" value="31" />
+  <ctl name="HP Playback Switch" value="0" />
+  <ctl name="Headphone Switch" value="0" />
+
+  <!-- Internal microphone analog/ADC path (off by default, enabled by main-mic paths) -->
+  <ctl name="IN3 Mode Control" value="Differential" />
+  <ctl name="IN3 Boost" value="5" />
+  <ctl name="RECMIXL BST3 Switch" value="0" />
+  <ctl name="RECMIXR BST3 Switch" value="0" />
+  <ctl name="Stereo ADC L1 Mux" value="ADC" />
+  <ctl name="Stereo ADC R1 Mux" value="ADC" />
+  <ctl name="Stereo ADC MIXL ADC1 Switch" value="0" />
+  <ctl name="Stereo ADC MIXR ADC1 Switch" value="0" />
+  <ctl name="Stereo ADC MIXL ADC2 Switch" value="0" />
+  <ctl name="Stereo ADC MIXR ADC2 Switch" value="0" />
+  <ctl name="ADC Capture Volume" value="98" />
+  <ctl name="ADC Capture Switch" value="0" />
+  <ctl name="Int Mic Switch" value="0" />
+
+  <path name="speaker">
+    <ctl name="Speaker Playback Switch" value="1" />
+    <ctl name="Ext Spk Switch" value="1" />
+  </path>
+
+  <path name="headphone">
+    <ctl name="HPO MIX DAC1 Switch" value="1" />
+    <ctl name="HP Playback Switch" value="1" />
+    <ctl name="Headphone Switch" value="1" />
+  </path>
+
+  <path name="dock">
+    <ctl name="HPO MIX DAC1 Switch" value="1" />
+    <ctl name="HP Playback Switch" value="1" />
+    <ctl name="Headphone Switch" value="1" />
+  </path>
+
+  <path name="main-mic-left">
+    <ctl name="RECMIXL BST3 Switch" value="1" />
+    <ctl name="RECMIXR BST3 Switch" value="1" />
+    <ctl name="Stereo ADC MIXL ADC1 Switch" value="1" />
+    <ctl name="Stereo ADC MIXR ADC1 Switch" value="1" />
+    <ctl name="ADC Capture Switch" value="1" />
+    <ctl name="Int Mic Switch" value="1" />
+  </path>
+
+  <path name="main-mic-top">
+    <ctl name="RECMIXL BST3 Switch" value="1" />
+    <ctl name="RECMIXR BST3 Switch" value="1" />
+    <ctl name="Stereo ADC MIXL ADC1 Switch" value="1" />
+    <ctl name="Stereo ADC MIXR ADC1 Switch" value="1" />
+    <ctl name="ADC Capture Switch" value="1" />
+    <ctl name="Int Mic Switch" value="1" />
+  </path>
+</mixer>

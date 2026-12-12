@@ -1,0 +1,38 @@
+name: Build Kernel 4.19 (TR10RS1)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'kernel/**'
+      - 'scripts/build_kernel.sh'
+      - '.github/workflows/build-kernel.yml'
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Install kernel & ACPI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev acpica-tools cpio lzop build-essential gcc-multilib
+
+      - name: Build Kernel 4.19 + ACPI SSDT (GT9271)
+        run: |
+          chmod +x scripts/build_kernel.sh
+          ./scripts/build_kernel.sh
+
+      - name: Upload kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tr10rs1-kernel-4.19
+          path: out/kernel_out/
+          retention-days: 30

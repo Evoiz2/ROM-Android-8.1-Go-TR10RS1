@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tablet solo Wi-Fi -->
+    <bool name="config_voice_capable">false</bool>
+    <bool name="config_sms_capable">false</bool>
+
+    <!-- UI y animaciones ultraligeras para Atom Z3735F + 1 GB RAM -->
+    <bool name="config_animateScreenLights">false</bool>
+    <bool name="config_enableWallpaperService">false</bool>
+    <bool name="config_dozeAfterScreenOff">false</bool>
+    <bool name="config_enableAutoPowerModes">true</bool>
+    <bool name="config_allowAllRotations">true</bool>
+
+    <!-- Desactivar miniaturas de Recents en alta resolución (ahorra 30-60 MB RAM) -->
+    <item name="config_highResTaskSnapshotScale" format="float" type="dimen">0.0</item>
+</resources>

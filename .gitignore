@@ -1,0 +1,12 @@
+out/
+build/
+work/
+linux/
+*.iso
+*.img
+*.sfs
+*.zip
+*.aml
+*.apk
+*.tmp
+!system_mods/vendor/

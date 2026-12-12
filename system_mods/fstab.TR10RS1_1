@@ -1,0 +1,13 @@
+# Android 8.1 Go fstab para Canaima TR10RS1 (Kernel 4.19 LTS + ZRAM LZ4)
+/dev/block/mmcblk0p15	/system		ext4	ro,noatime								wait
+/dev/block/mmcblk0p13	/cache		ext4	nosuid,nodev,noatime,nodiratime,barrier=1,data=ordered	wait,check
+/dev/block/mmcblk0p16	/data		ext4	nosuid,nodev,noatime,nodiratime,discard,barrier=1,data=ordered,noauto_da_alloc	wait,check
+/dev/block/mmcblk0p10	/factory	ext4	nosuid,nodev,noatime,barrier=1,data=ordered			wait
+/dev/block/mmcblk0p12	/config		ext4	nosuid,nodev,noatime,barrier=1,data=ordered			wait
+/dev/block/mmcblk0p14	/logs		ext4	nosuid,nodev,noatime,barrier=1,data=ordered			wait
+
+/dev/block/zram0	none		swap	defaults								zramsize=536870912,max_comp_streams=4
+
+/devices/*/usb*/*		auto	auto	defaults		voldmanaged=usb:auto,encryptable=userdata
+/devices/*/*sdmmc*/*		auto	auto	defaults		voldmanaged=sdcard1:auto,encryptable=userdata
+/devices/*/80860F14:01/mmc_*	auto	auto	defaults		voldmanaged=sdcard1:auto,encryptable=userdata

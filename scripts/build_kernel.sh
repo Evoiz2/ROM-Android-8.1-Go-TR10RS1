@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT_DIR="${OUT_DIR:-$ROOT_DIR/out/kernel_out}"
+LINUX_DIR="${LINUX_DIR:-$ROOT_DIR/work/linux}"
+KERNEL_REPO="${KERNEL_REPO:-https://github.com/maurossi/linux.git}"
+KERNEL_BRANCH="${KERNEL_BRANCH:-kernel-4.19.x_si}"
+
+mkdir -p "$OUT_DIR" "$(dirname "$LINUX_DIR")"
+
+if [ ! -d "$LINUX_DIR/.git" ]; then
+  echo "[1/5] Cloning $KERNEL_REPO ($KERNEL_BRANCH)..."
+  git clone --depth=1 --branch "$KERNEL_BRANCH" "$KERNEL_REPO" "$LINUX_DIR"
+fi
+
+echo "[2/5] Configuring Android-x86 4.19 + TR10RS1 Go fragment..."
+pushd "$LINUX_DIR" >/dev/null
+make ARCH=x86 android-x86_defconfig
+./scripts/kconfig/merge_config.sh -m .config "$ROOT_DIR/kernel/tr10rs1_81go.fragment"
+make ARCH=x86 olddefconfig
+
+echo "[3/5] Building bzImage and modules (ARCH=x86 32-bit)..."
+make -j"$(nproc)" ARCH=x86 bzImage modules
+
+rm -rf "$OUT_DIR/modules"
+mkdir -p "$OUT_DIR/modules"
+make ARCH=x86 INSTALL_MOD_PATH="$OUT_DIR/modules" modules_install
+cp arch/x86/boot/bzImage "$OUT_DIR/bzImage"
+popd >/dev/null
+
+echo "[4/5] Compiling ACPI SSDT for Goodix GT9271..."
+ACPI_STAGE="$ROOT_DIR/work/acpi_stage"
+rm -rf "$ACPI_STAGE"
+mkdir -p "$ACPI_STAGE/kernel/firmware/acpi"
+iasl -p "$ACPI_STAGE/kernel/firmware/acpi/goodix_gt9271" "$ROOT_DIR/kernel/acpi/goodix_gt9271.asl"
+cp "$ACPI_STAGE/kernel/firmware/acpi/goodix_gt9271.aml" "$OUT_DIR/goodix_gt9271.aml"
+
+echo "[5/5] Creating early initrd ACPI override CPIO..."
+pushd "$ACPI_STAGE" >/dev/null
+find kernel | sort | cpio -o -H newc > "$OUT_DIR/acpi_override.cpio"
+popd >/dev/null
+
+ls -lh "$OUT_DIR/bzImage" "$OUT_DIR/goodix_gt9271.aml" "$OUT_DIR/acpi_override.cpio"
+echo "KERNEL_BUILD_OK"

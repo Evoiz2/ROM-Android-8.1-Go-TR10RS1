@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK_DIR="$ROOT_DIR/work/rom"
+KERNEL_OUT="${KERNEL_OUT:-$ROOT_DIR/out/kernel_out}"
+OVERLAY_OUT="${OVERLAY_OUT:-$ROOT_DIR/out/overlay_out}"
+RELEASE_DIR="$ROOT_DIR/out/ROM_ANDROID_8.1_GO_TR10RS1"
+ISO_URL="${ISO_URL:-https://sourceforge.net/projects/android-x86/files/Release%208.1/android-x86-8.1-r6.iso/download}"
+BASE_ZIP_URL="${BASE_ZIP_URL:-https://github.com/PotatoCharge/ROM-Android-6.0-TR10RS1/releases/download/v1.1/ROM.ANDROID.6.0.TR10RS1.zip}"
+
+rm -rf "$WORK_DIR" "$RELEASE_DIR"
+mkdir -p "$WORK_DIR/iso" "$WORK_DIR/mnt_sys" "$WORK_DIR/ramdisk" "$RELEASE_DIR"
+
+echo "[1/7] Checking kernel & overlay artifacts..."
+test -s "$KERNEL_OUT/bzImage"
+test -s "$KERNEL_OUT/acpi_override.cpio"
+test -s "$OVERLAY_OUT/TR10RS1GoFrameworkOverlay.apk"
+
+echo "[2/7] Downloading Android-x86 8.1-r6 ISO & TR10RS1 base bootloader images..."
+DL_DIR="${DL_DIR:-$ROOT_DIR/work/downloads}"
+mkdir -p "$DL_DIR"
+if [ ! -s "$DL_DIR/android-x86-8.1-r6.iso" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/android-x86-8.1-r6.iso" "$ISO_URL"
+fi
+if [ ! -s "$DL_DIR/base60.zip" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/base60.zip" "$BASE_ZIP_URL"
+fi
+
+echo "[3/7] Extracting Android-x86 8.1-r6 system.img & ramdisk.img..."
+7z x -y -o"$WORK_DIR/iso" "$DL_DIR/android-x86-8.1-r6.iso" ramdisk.img system.sfs >/dev/null
+unsquashfs -d "$WORK_DIR/sfs" "$WORK_DIR/iso/system.sfs" >/dev/null
+mv "$WORK_DIR/sfs/system.img" "$WORK_DIR/system_raw.img"
+rm -f "$WORK_DIR/iso/system.sfs" "$DL_DIR/android-x86-8.1-r6.iso"
+
+echo "[4/7] Extracting TR10RS1 esp.img, fastboot.img, recovery.img, config.img..."
+unzip -q -j "$DL_DIR/base60.zip" \
+  "ROM ANDROID 6.0 TR10RS1 SINGAPPS/esp.img" \
+  "ROM ANDROID 6.0 TR10RS1 SINGAPPS/fastboot.img" \
+  "ROM ANDROID 6.0 TR10RS1 SINGAPPS/recovery.img" \
+  "ROM ANDROID 6.0 TR10RS1 SINGAPPS/config.img" \
+  -d "$RELEASE_DIR"
+rm -f "$DL_DIR/base60.zip"
+
+echo "[5/7] Customizing system.img for Android 8.1 Go (TR10RS1)..."
+sudo mount -o loop,rw "$WORK_DIR/system_raw.img" "$WORK_DIR/mnt_sys"
+
+SYS_PREFIX="$WORK_DIR/mnt_sys/system"
+if [ ! -f "$SYS_PREFIX/build.prop" ] && [ -f "$WORK_DIR/mnt_sys/build.prop" ]; then
+  SYS_PREFIX="$WORK_DIR/mnt_sys"
+fi
+[ -f "$SYS_PREFIX/build.prop" ] || { echo "Error: build.prop not found in system.img" >&2; exit 1; }
+
+# Debloat APKs listed in debloat_list.txt
+while IFS= read -r line; do
+  pkg="$(printf '%s' "$line" | sed 's/#.*//' | xargs)"
+  [ -z "$pkg" ] && continue
+  sudo rm -rf "$SYS_PREFIX/app/$pkg" "$SYS_PREFIX/priv-app/$pkg"
+done < "$ROOT_DIR/system_mods/debloat_list.txt"
+
+# Merge build.prop cleanly (override existing keys, append new ones)
+python3 - "$SYS_PREFIX/build.prop" "$ROOT_DIR/system_mods/build_go_append.prop" "$WORK_DIR/build.prop.new" <<'PY'
+import sys
+orig_path, add_path, out_path = sys.argv[1:4]
+overrides = {}
+order_add = []
+with open(add_path, "r", encoding="utf-8") as f:
+    for line in f:
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        if k not in overrides:
+            order_add.append(k)
+        overrides[k] = v
+
+seen = set()
+out_lines = []
+with open(orig_path, "r", encoding="utf-8", errors="replace") as f:
+    for line in f:
+        s = line.rstrip("\n")
+        if s and not s.startswith("#") and "=" in s:
+            k, _ = s.split("=", 1)
+            if k in overrides:
+                out_lines.append(f"{k}={overrides[k]}")
+                seen.add(k)
+                continue
+        out_lines.append(s)
+
+out_lines.append("")
+out_lines.append("# --- TR10RS1 Android 8.1 Go additions ---")
+for k in order_add:
+    if k not in seen:
+        out_lines.append(f"{k}={overrides[k]}")
+
+with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join(out_lines) + "\n")
+PY
+sudo cp "$WORK_DIR/build.prop.new" "$SYS_PREFIX/build.prop"
+sudo chmod 0644 "$SYS_PREFIX/build.prop"
+
+# Install RRO overlay, vendor configs, and 4.19 kernel modules
+sudo mkdir -p "$SYS_PREFIX/vendor/overlay" "$SYS_PREFIX/vendor/etc" "$SYS_PREFIX/lib/modules"
+sudo cp "$OVERLAY_OUT/TR10RS1GoFrameworkOverlay.apk" "$SYS_PREFIX/vendor/overlay/TR10RS1GoFrameworkOverlay.apk"
+sudo chmod 0644 "$SYS_PREFIX/vendor/overlay/TR10RS1GoFrameworkOverlay.apk"
+
+sudo cp "$ROOT_DIR/system_mods/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/mixer_paths.xml"
+sudo cp "$ROOT_DIR/system_mods/vendor/etc/fg_config_xpwr.bin" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
+sudo chmod 0644 "$SYS_PREFIX/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
+
+sudo cp -a "$KERNEL_OUT/modules/lib/modules/"* "$SYS_PREFIX/lib/modules/"
+
+# Build compact 1920 MiB ext4 image (491520 * 4096 = 1.875 GiB, safely < 2.0 GiB mmcblk0p15)
+sudo sync
+sudo mke2fs -t ext4 -d "$WORK_DIR/mnt_sys" -L system -m 0 -b 4096 "$WORK_DIR/system_clean.raw" 491520
+sudo umount "$WORK_DIR/mnt_sys"
+rm -f "$WORK_DIR/system_raw.img"
+e2fsck -fy "$WORK_DIR/system_clean.raw" || true
+
+echo "[6/7] Converting system.img to droidboot-compatible Sparse v1.0 (no FILL 0xCAC2)..."
+python3 "$ROOT_DIR/scripts/raw2simg_droidboot.py" "$WORK_DIR/system_clean.raw" "$RELEASE_DIR/system.img"
+rm -f "$WORK_DIR/system_clean.raw"
+
+echo "[7/7] Building ramdisk + ACPI SSDT + boot.img..."
+pushd "$WORK_DIR/ramdisk" >/dev/null
+if gzip -t "$WORK_DIR/iso/ramdisk.img" 2>/dev/null; then
+  gzip -dc "$WORK_DIR/iso/ramdisk.img" | sudo cpio -idmu --no-absolute-filenames >/dev/null 2>&1
+elif xz -t "$WORK_DIR/iso/ramdisk.img" 2>/dev/null; then
+  xz -dc "$WORK_DIR/iso/ramdisk.img" | sudo cpio -idmu --no-absolute-filenames >/dev/null 2>&1
+else
+  sudo cpio -idmu --no-absolute-filenames < "$WORK_DIR/iso/ramdisk.img" >/dev/null 2>&1
+fi
+
+sudo cp "$ROOT_DIR/system_mods/fstab.TR10RS1_1" ./fstab.TR10RS1_1
+sudo chmod 0640 ./fstab.TR10RS1_1
+sudo cp "$ROOT_DIR/system_mods/init.tr10rs1_go.rc" ./init.tr10rs1_go.rc
+sudo chmod 0750 ./init.tr10rs1_go.rc
+
+BASE_INIT_RC=""
+for cand in init.android_x86.rc init.x86.rc; do
+  if [ -f "$cand" ]; then
+    BASE_INIT_RC="$cand"
+    break
+  fi
+done
+[ -n "$BASE_INIT_RC" ] || { echo "Error: base x86 init.rc not found in ramdisk" >&2; exit 1; }
+sudo cp "$BASE_INIT_RC" ./init.TR10RS1_1.rc
+if ! grep -q "init.tr10rs1_go.rc" ./init.TR10RS1_1.rc; then
+  sudo sed -i '1i import /init.tr10rs1_go.rc' ./init.TR10RS1_1.rc
+fi
+sudo chmod 0750 ./init.TR10RS1_1.rc
+
+for uev in ueventd.android_x86.rc ueventd.x86.rc; do
+  if [ -f "$uev" ] && [ ! -f ueventd.TR10RS1_1.rc ]; then
+    sudo cp "$uev" ./ueventd.TR10RS1_1.rc
+    sudo chmod 0644 ./ueventd.TR10RS1_1.rc
+    break
+  fi
+done
+
+sudo sh -c 'find . | sort | cpio -o -H newc | gzip -9 > ../ramdisk_android.cpio.gz'
+popd >/dev/null
+
+cat "$KERNEL_OUT/acpi_override.cpio" "$WORK_DIR/ramdisk_android.cpio.gz" > "$WORK_DIR/ramdisk_combined.img"
+
+mkbootimg \
+  --kernel "$KERNEL_OUT/bzImage" \
+  --ramdisk "$WORK_DIR/ramdisk_combined.img" \
+  --base 0x80000000 \
+  --kernel_offset 0x00008000 \
+  --ramdisk_offset 0x01000000 \
+  --tags_offset 0x00000100 \
+  --pagesize 2048 \
+  --cmdline "loglevel=4 androidboot.bootmedia=sdcard androidboot.hardware=TR10RS1_1 androidboot.selinux=disabled selinux=0 watchdog.watchdog_thresh=60 androidboot.spid=xxxx:xxxx:xxxx:xxxx:xxxx:xxxx androidboot.serialno=01234567890123456789 oops=panic panic=40 vmalloc=172M slub_max_order=2 vga=current i915.modeset=1 drm.vblankoffdelay=1 acpi_backlight=vendor" \
+  --output "$RELEASE_DIR/boot.img"
+
+cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"
+cp "$ROOT_DIR/flash/flash_tr10rs1.sh" "$RELEASE_DIR/flash_tr10rs1.sh"
+cp "$ROOT_DIR/flash/flash_tr10rs1.bat" "$RELEASE_DIR/flash_tr10rs1.bat"
+chmod +x "$RELEASE_DIR/flash_tr10rs1.sh"
+
+pushd "$ROOT_DIR/out" >/dev/null
+zip -r -9 "ROM.ANDROID.8.1.GO.TR10RS1.zip" "ROM_ANDROID_8.1_GO_TR10RS1"
+sha256sum "ROM.ANDROID.8.1.GO.TR10RS1.zip" > "ROM.ANDROID.8.1.GO.TR10RS1.zip.sha256"
+popd >/dev/null
+
+ls -lh "$ROOT_DIR/out/ROM.ANDROID.8.1.GO.TR10RS1.zip"
+echo "ROM_BUILD_OK"

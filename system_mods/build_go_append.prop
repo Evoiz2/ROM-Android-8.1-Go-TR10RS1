@@ -1,0 +1,60 @@
+# ==============================================================================
+# Propiedades adicionales Android 8.1 Go (API 27, x86 32-bit) para Canaima TR10RS1
+# Se fusionan al final de /system/build.prop reemplazando duplicados
+# ==============================================================================
+
+# --- Identidad del dispositivo ---
+ro.product.model=TR10RS1
+ro.product.brand=Canaima
+ro.product.device=TR10RS1_1
+ro.product.board=baylake
+ro.product.manufacturer=ECS
+ro.product.locale=es-ES
+ro.build.characteristics=tablet
+ro.carrier=wifi-only
+ro.radio.noril=yes
+ro.setupwizard.mode=DISABLED
+
+# --- Perfil oficial Android Go + LMKD ---
+ro.config.low_ram=true
+ro.lmk.critical_upgrade=true
+ro.lmk.upgrade_pressure=40
+ro.lmk.downgrade_pressure=60
+ro.lmk.kill_heaviest_task=false
+ro.sys.fw.bg_apps_limit=8
+ro.config.max_starting_bg=4
+
+# --- ART / Dalvik Heap (1 GB RAM) ---
+dalvik.vm.heapstartsize=8m
+dalvik.vm.heapgrowthlimit=96m
+dalvik.vm.heapsize=256m
+dalvik.vm.heaptargetutilization=0.75
+dalvik.vm.heapminfree=512k
+dalvik.vm.heapmaxfree=4m
+dalvik.vm.dex2oat-threads=2
+dalvik.vm.image-dex2oat-threads=2
+dalvik.vm.boot-dex2oat-threads=4
+dalvik.vm.background-dex2oat-threads=1
+
+# --- Estrategia de compilación ART (Go) ---
+pm.dexopt.install=quicken
+pm.dexopt.bg-dexopt=speed-profile
+pm.dexopt.shared=quicken
+
+# --- HWUI & SurfaceFlinger (Bay Trail Gen7 + 1280x800 + 1 GB RAM) ---
+ro.surface_flinger.use_color_management=false
+ro.hwui.texture_cache_size=24
+ro.hwui.layer_cache_size=16
+ro.hwui.r_buffer_cache_size=4
+ro.hwui.path_cache_size=16
+ro.hwui.drop_shadow_cache_size=4
+ro.hwui.gradient_cache_size=0.5
+ro.hwui.text_small_cache_width=1024
+ro.hwui.text_small_cache_height=512
+
+# --- WebView, Logs & Depuración ---
+persist.sys.webview.vmsize=160000000
+persist.logd.size=65536
+profiler.force_disable_err_rpt=1
+profiler.force_disable_ulog=1
+ro.adb.secure=1
