@@ -7,37 +7,23 @@ jobs:
   inspect:
     runs-on: ubuntu-22.04
     steps:
-      - name: Free space and install tools
+      - name: Install tools
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/lib/android
           sudo apt-get update && sudo apt-get install -y p7zip-full squashfs-tools curl cpio gzip xz-utils
 
       - name: Download and inspect android-x86-8.1-r6.iso
         run: |
           mkdir -p /tmp/iso_check/iso /tmp/iso_check/ramdisk /tmp/iso_check/mnt
           curl -fL --retry 3 -o /tmp/iso_check/81.iso "https://sourceforge.net/projects/android-x86/files/Release%208.1/android-x86-8.1-r6.iso/download"
-          7z l /tmp/iso_check/81.iso
           7z x -y -o/tmp/iso_check/iso /tmp/iso_check/81.iso ramdisk.img system.sfs >/dev/null
           unsquashfs -d /tmp/iso_check/sfs /tmp/iso_check/iso/system.sfs >/dev/null
-          echo "=== RAMDISK FILES ==="
-          cd /tmp/iso_check/ramdisk
-          gzip -dc /tmp/iso_check/iso/ramdisk.img | sudo cpio -idmu --no-absolute-filenames >/dev/null 2>&1 || true
-          sudo ls -la
-          echo "=== init.android_x86.rc / init.x86.rc ==="
-          sudo cat init.android_x86.rc init.x86.rc 2>/dev/null || true
-          echo "=== SYSTEM TOP & APPS ==="
           sudo mount -o loop,ro /tmp/iso_check/sfs/system.img /tmp/iso_check/mnt
-          sudo ls -la /tmp/iso_check/mnt
-          echo "=== /system/app ==="
-          sudo ls -1 /tmp/iso_check/mnt/app /tmp/iso_check/mnt/system/app 2>/dev/null || true
-          echo "=== /system/priv-app ==="
-          sudo ls -1 /tmp/iso_check/mnt/priv-app /tmp/iso_check/mnt/system/priv-app 2>/dev/null || true
-          echo "=== /system/vendor ==="
-          sudo ls -la /tmp/iso_check/mnt/vendor /tmp/iso_check/mnt/system/vendor 2>/dev/null || true
           BT_DIR="$(ls -1d "$ANDROID_HOME/build-tools/"* 2>/dev/null | sort -V | tail -n1 || true)"
           export PATH="$BT_DIR:$PATH"
-          echo "=== /system/etc/init.sh & vendor/etc/init.sh ==="
-          sudo cat /tmp/iso_check/mnt/etc/init.sh /tmp/iso_check/mnt/vendor/etc/init.sh 2>/dev/null || true
+          echo "=== /system/etc/init.sh ==="
+          sudo cat /tmp/iso_check/mnt/etc/init.sh 2>/dev/null || true
+          echo "=== /vendor/etc/init.sh ==="
+          sudo cat /tmp/iso_check/mnt/vendor/etc/init.sh 2>/dev/null || true
           echo "=== /vendor/overlay ==="
           sudo ls -la /tmp/iso_check/mnt/vendor/overlay 2>/dev/null || true
           echo "=== framework-res config_webview_packages ==="
@@ -48,15 +34,5 @@ jobs:
           aapt d badging /tmp/iso_check/mnt/priv-app/Launcher3/Launcher3.apk 2>/dev/null | head -n 15 || true
           echo "=== Bromite x86 cert base64 ==="
           curl -fL --retry 3 -o /tmp/iso_check/bromite.apk "https://github.com/bromite/bromite/releases/download/108.0.5359.156/x86_SystemWebView.apk"
-          python3 -c '
-import zipfile, subprocess, base64
-z = zipfile.ZipFile("/tmp/iso_check/bromite.apk")
-rsa = [n for n in z.namelist() if n.startswith("META-INF/") and n.endswith((".RSA",".EC",".DSA"))][0]
-data = z.read(rsa)
-p = subprocess.run(["openssl","pkcs7","-inform","DER","-print_certs"], input=data, capture_output=True, check=True)
-pem = p.stdout.decode()
-b64 = "".join(l for l in pem.splitlines() if not l.startswith("-") and l.strip())
-der = base64.b64decode(b64)
-print("BROMITE_SIG=" + base64.b64encode(der).decode())
-'
+          python3 -c 'import zipfile, subprocess, base64; z=zipfile.ZipFile("/tmp/iso_check/bromite.apk"); rsa=[n for n in z.namelist() if n.startswith("META-INF/") and n.endswith((".RSA",".EC",".DSA"))][0]; p=subprocess.run(["openssl","pkcs7","-inform","DER","-print_certs"], input=z.read(rsa), capture_output=True, check=True); b64="".join(l for l in p.stdout.decode().splitlines() if not l.startswith("-") and l.strip()); print("BROMITE_SIG=" + base64.b64encode(base64.b64decode(b64)).decode())'
           sudo umount /tmp/iso_check/mnt
