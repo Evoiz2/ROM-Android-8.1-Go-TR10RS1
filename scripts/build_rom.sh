@@ -46,10 +46,10 @@ echo "[5/7] Customizing system.img for Android 8.1 Go (TR10RS1)..."
 sudo mount -o loop,rw "$WORK_DIR/system_raw.img" "$WORK_DIR/mnt_sys"
 
 SYS_PREFIX="$WORK_DIR/mnt_sys/system"
-if [ ! -f "$SYS_PREFIX/build.prop" ] && [ -f "$WORK_DIR/mnt_sys/build.prop" ]; then
+if ! sudo test -f "$SYS_PREFIX/build.prop" && sudo test -f "$WORK_DIR/mnt_sys/build.prop"; then
   SYS_PREFIX="$WORK_DIR/mnt_sys"
 fi
-[ -f "$SYS_PREFIX/build.prop" ] || { echo "Error: build.prop not found in system.img" >&2; exit 1; }
+sudo test -f "$SYS_PREFIX/build.prop" || { echo "Error: build.prop not found in system.img" >&2; exit 1; }
 
 # Debloat APKs listed in debloat_list.txt
 while IFS= read -r line; do
@@ -59,7 +59,7 @@ while IFS= read -r line; do
 done < "$ROOT_DIR/system_mods/debloat_list.txt"
 
 # Merge build.prop cleanly (override existing keys, append new ones)
-python3 - "$SYS_PREFIX/build.prop" "$ROOT_DIR/system_mods/build_go_append.prop" "$WORK_DIR/build.prop.new" <<'PY'
+sudo python3 - "$SYS_PREFIX/build.prop" "$ROOT_DIR/system_mods/build_go_append.prop" "$WORK_DIR/build.prop.new" <<'PY'
 import sys
 orig_path, add_path, out_path = sys.argv[1:4]
 overrides = {}
@@ -113,6 +113,7 @@ sudo cp -a "$KERNEL_OUT/modules/lib/modules/"* "$SYS_PREFIX/lib/modules/"
 # Build compact 1920 MiB ext4 image (491520 * 4096 = 1.875 GiB, safely < 2.0 GiB mmcblk0p15)
 sudo sync
 sudo mke2fs -t ext4 -d "$WORK_DIR/mnt_sys" -L system -m 0 -b 4096 "$WORK_DIR/system_clean.raw" 491520
+sudo chmod 0644 "$WORK_DIR/system_clean.raw"
 sudo umount "$WORK_DIR/mnt_sys"
 rm -f "$WORK_DIR/system_raw.img"
 e2fsck -fy "$WORK_DIR/system_clean.raw" || true
@@ -143,7 +144,7 @@ for cand in init.android_x86.rc init.x86.rc; do
     break
   fi
 done
-[ -n "$BASE_INIT_RC" ] || { echo "Error: base x86 init.rc not found in ramdisk" >&2; exit 1; }
+[ -n "$BASE_INIT_RC" ] || { echo "Error: base x86 init.rc not found in ramdisk" >&2; ls -la >&2; exit 1; }
 sudo cp "$BASE_INIT_RC" ./init.TR10RS1_1.rc
 if ! grep -q "init.tr10rs1_go.rc" ./init.TR10RS1_1.rc; then
   sudo sed -i '1i import /init.tr10rs1_go.rc' ./init.TR10RS1_1.rc
