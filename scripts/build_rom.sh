@@ -127,8 +127,9 @@ PY
 sudo cp "$WORK_DIR/build.prop.new" "$SYS_PREFIX/build.prop"
 sudo chmod 0644 "$SYS_PREFIX/build.prop"
 
-# Install RRO overlay, vendor hardware init/configs, and 4.19 kernel modules
-sudo mkdir -p "$SYS_PREFIX/vendor/overlay" "$SYS_PREFIX/vendor/etc" "$SYS_PREFIX/lib/modules"
+# Install RRO overlay, vendor hardware init/configs, Goodix GT9271 firmware/IDC, and 4.19 kernel modules
+sudo mkdir -p "$SYS_PREFIX/vendor/overlay" "$SYS_PREFIX/vendor/etc" "$SYS_PREFIX/vendor/firmware" \
+              "$SYS_PREFIX/lib/firmware" "$SYS_PREFIX/etc/firmware" "$SYS_PREFIX/usr/idc" "$SYS_PREFIX/lib/modules"
 sudo cp "$OVERLAY_OUT/TR10RS1GoFrameworkOverlay.apk" "$SYS_PREFIX/vendor/overlay/TR10RS1GoFrameworkOverlay.apk"
 sudo chmod 0644 "$SYS_PREFIX/vendor/overlay/TR10RS1GoFrameworkOverlay.apk"
 
@@ -137,6 +138,14 @@ sudo cp "$ROOT_DIR/system_mods/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/e
 sudo cp "$ROOT_DIR/system_mods/vendor/etc/fg_config_xpwr.bin" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
 sudo chmod 0755 "$SYS_PREFIX/vendor/etc/init.sh"
 sudo chmod 0644 "$SYS_PREFIX/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
+
+# Goodix GT9271 firmware config & Android IDC touchScreen profiles (PotatoCharge kernel_moderno fix)
+sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin"
+sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/etc/firmware/goodix_9271_cfg.bin"
+sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/vendor/firmware/goodix_9271_cfg.bin"
+sudo chmod 0644 "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/etc/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/vendor/firmware/goodix_9271_cfg.bin"
+sudo cp "$ROOT_DIR/system_mods/usr/idc/"*.idc "$SYS_PREFIX/usr/idc/"
+sudo chmod 0644 "$SYS_PREFIX/usr/idc/"*.idc
 
 sudo rm -rf "$KERNEL_OUT/modules/lib/modules/"*/build "$KERNEL_OUT/modules/lib/modules/"*/source
 find "$KERNEL_OUT/modules/lib/modules" -name "*.ko" -exec strip --strip-unneeded {} + 2>/dev/null || true
@@ -228,7 +237,9 @@ done
 sudo sh -c 'find . | sort | cpio -o -H newc | gzip -9 > ../ramdisk_android.cpio.gz'
 popd >/dev/null
 
-cat "$KERNEL_OUT/acpi_override.cpio" "$WORK_DIR/ramdisk_android.cpio.gz" > "$WORK_DIR/ramdisk_combined.img"
+ACPI_CPIO="$ROOT_DIR/kernel/acpi/tr10rs1_touch.cpio"
+[ -s "$ACPI_CPIO" ] || ACPI_CPIO="$KERNEL_OUT/acpi_override.cpio"
+cat "$ACPI_CPIO" "$WORK_DIR/ramdisk_android.cpio.gz" > "$WORK_DIR/ramdisk_combined.img"
 
 mkbootimg \
   --kernel "$KERNEL_OUT/bzImage" \
