@@ -143,7 +143,11 @@ sudo cp "$ROOT_DIR/system_mods/vendor/etc/fg_config_xpwr.bin" "$SYS_PREFIX/vendo
 sudo chmod 0755 "$SYS_PREFIX/vendor/etc/init.sh"
 sudo chmod 0644 "$SYS_PREFIX/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
 
-# Goodix GT9271 firmware config & Android IDC touchScreen profiles (PotatoCharge kernel_moderno fix)
+# Goodix GT9271 firmware config, factory RTL8723BS BT config (59B from Android 6.0), & IDC touch profiles
+sudo mkdir -p "$SYS_PREFIX/lib/firmware/rtl_bt" "$SYS_PREFIX/etc/firmware/rtl_bt"
+sudo cp "$ROOT_DIR/system_mods/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin" "$SYS_PREFIX/lib/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin"
+sudo cp "$ROOT_DIR/system_mods/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin" "$SYS_PREFIX/etc/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin"
+sudo chmod 0644 "$SYS_PREFIX/lib/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin" "$SYS_PREFIX/etc/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/etc/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/vendor/firmware/goodix_9271_cfg.bin"
@@ -228,6 +232,26 @@ for cand in init.android_x86.rc init.x86.rc; do
 done
 [ -n "$BASE_INIT_RC" ] || { echo "Error: base x86 init.rc not found in ramdisk" >&2; sudo ls -la >&2; exit 1; }
 sudo cp "$BASE_INIT_RC" ./init.TR10RS1_1.rc
+# Disable powerbtnd (Android 6.0 TR10RS1 also disables it; avoids spurious KEY_POWER events on suspend/resume)
+sudo python3 - ./init.TR10RS1_1.rc <<'PY'
+import sys
+p = sys.argv[1]
+lines = open(p, "r", encoding="utf-8", errors="replace").readlines()
+out = []
+in_pbtnd = False
+for line in lines:
+    if line.startswith("service powerbtnd"):
+        in_pbtnd = True
+        out.append("# disabled for TR10RS1: " + line)
+        continue
+    if in_pbtnd:
+        if line.startswith((" ", "\t")) or line.strip() == "":
+            out.append("# " + line if line.strip() else line)
+            continue
+        in_pbtnd = False
+    out.append(line)
+open(p, "w", encoding="utf-8", newline="\n").writelines(out)
+PY
 echo "=== Base init RC ($BASE_INIT_RC) mount/fs lines ==="
 sudo grep -nE "on fs|mount_all|fstab" ./init.TR10RS1_1.rc || echo "(no mount_all in $BASE_INIT_RC)"
 if ! sudo grep -q "mount_all" ./init.TR10RS1_1.rc; then
@@ -272,7 +296,7 @@ mkbootimg \
   --ramdisk_offset 0x01000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr console=tty0 loglevel=4 security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 snd_soc_sst_bytcr_rt5640.quirk=0x00443423 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr console=tty0 loglevel=4 security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"

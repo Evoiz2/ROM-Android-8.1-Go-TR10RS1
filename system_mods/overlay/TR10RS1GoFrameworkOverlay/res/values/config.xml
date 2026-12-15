@@ -12,6 +12,6 @@
     <bool name="config_enableAutoPowerModes">true</bool>
     <bool name="config_allowAllRotations">true</bool>
 
-    <!-- Miniaturas de Recents en muy baja resolución (ahorra 30-50 MB RAM sin crashear 0x0 bitmap) -->
-    <item name="config_highResTaskSnapshotScale" format="float" type="dimen">0.25</item>
+    <!-- Miniaturas de Recents en baja resolución (0.35 ahorra RAM y evita tarjetas en blanco) -->
+    <item name="config_highResTaskSnapshotScale" format="float" type="dimen">0.35</item>
 </resources>

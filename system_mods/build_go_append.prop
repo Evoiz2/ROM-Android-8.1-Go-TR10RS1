@@ -15,11 +15,11 @@ ro.carrier=wifi-only
 ro.radio.noril=yes
 ro.setupwizard.mode=DISABLED
 
-# --- Perfil oficial Android Go + LMKD ---
+# --- Perfil oficial Android Go + LMKD (menos agresivo para no vaciar Recientes) ---
 ro.config.low_ram=true
 ro.lmk.critical_upgrade=true
-ro.lmk.upgrade_pressure=40
-ro.lmk.downgrade_pressure=60
+ro.lmk.upgrade_pressure=60
+ro.lmk.downgrade_pressure=100
 ro.lmk.kill_heaviest_task=false
 ro.sys.fw.bg_apps_limit=8
 ro.config.max_starting_bg=4

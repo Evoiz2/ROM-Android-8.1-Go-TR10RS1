@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <mixer>
-  <!-- TR10RS1 Intel Bay Trail SST (SSP2 -> RT5640 AIF1) for Linux 4.19 bytcr-rt5640 -->
+  <!-- TR10RS1 Intel Bay Trail SST (SSP0/modem_out -> RT5640 AIF1, 25MHz MCLK) for Linux 4.19 bytcr-rt5640 -->
   <ctl name="media0_out mix 0 media0_in Switch" value="1" />
   <ctl name="media0_out mix 0 media1_in Switch" value="1" />
   <ctl name="media0_in Gain 0 Switch" value="1" />
@@ -9,9 +9,11 @@
   <ctl name="media1_in Gain 0 Volume" value="0" />
   <ctl name="pcm0_in Gain 0 Switch" value="1" />
   <ctl name="pcm0_in Gain 0 Volume" value="0" />
-  <ctl name="codec_out0 mix 0 pcm0_in Switch" value="1" />
-  <ctl name="codec_out0 Gain 0 Switch" value="1" />
-  <ctl name="codec_out0 Gain 0 Volume" value="0" />
+  <ctl name="modem_out mix 0 pcm0_in Switch" value="1" />
+  <ctl name="modem_out Gain 0 Switch" value="1" />
+  <ctl name="modem_out Gain 0 Volume" value="0" />
+  <ctl name="modem_in Gain 0 Switch" value="1" />
+  <ctl name="modem_in Gain 0 Volume" value="0" />
 
   <!-- Digital DAC1 (AIF1 / INF1) path -->
   <ctl name="DAC MIXL INF1 Switch" value="1" />
@@ -51,6 +53,10 @@
   <ctl name="Internal Mic Switch" value="1" />
 
   <path name="speaker">
+    <ctl name="Headphone Switch" value="0" />
+    <ctl name="HP Channel Switch" value="0" />
+    <ctl name="HP L Playback Switch" value="0" />
+    <ctl name="HP R Playback Switch" value="0" />
     <ctl name="Speaker Channel Switch" value="1" />
     <ctl name="Speaker L Playback Switch" value="1" />
     <ctl name="Speaker R Playback Switch" value="1" />

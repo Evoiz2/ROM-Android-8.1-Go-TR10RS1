@@ -6,7 +6,7 @@ function setup_tr10rs1_audio()
     for c in $(grep '\[.*\]' /proc/asound/cards 2>/dev/null | awk '{print $1}'); do
         cid=$(cat /proc/asound/card$c/id 2>/dev/null)
         if [ "$cid" = "bytcrrt5640" ]; then
-            # 1) Intel Bay Trail SST DSP mixer (TR10RS1 factory routing: SSP2 -> RT5640 AIF1)
+            # 1) Intel Bay Trail SST DSP mixer (TR10RS1 hardware routing: SSP0/modem_out -> RT5640 AIF1)
             alsa_amixer -c $c cset name='media0_out mix 0 media0_in Switch' on >/dev/null 2>&1
             alsa_amixer -c $c cset name='media0_out mix 0 media1_in Switch' on >/dev/null 2>&1
             alsa_amixer -c $c cset name='media0_in Gain 0 Switch' on >/dev/null 2>&1
@@ -15,9 +15,11 @@ function setup_tr10rs1_audio()
             alsa_amixer -c $c cset name='media1_in Gain 0 Volume' 0,0 >/dev/null 2>&1
             alsa_amixer -c $c cset name='pcm0_in Gain 0 Switch' on >/dev/null 2>&1
             alsa_amixer -c $c cset name='pcm0_in Gain 0 Volume' 0,0 >/dev/null 2>&1
-            alsa_amixer -c $c cset name='codec_out0 mix 0 pcm0_in Switch' on >/dev/null 2>&1
-            alsa_amixer -c $c cset name='codec_out0 Gain 0 Switch' on >/dev/null 2>&1
-            alsa_amixer -c $c cset name='codec_out0 Gain 0 Volume' 0,0 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='modem_out mix 0 pcm0_in Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='modem_out Gain 0 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='modem_out Gain 0 Volume' 0,0 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='modem_in Gain 0 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='modem_in Gain 0 Volume' 0,0 >/dev/null 2>&1
 
             # 2) Realtek RT5640 AIF1 (INF1 -> DAC1 -> Stereo DAC)
             alsa_amixer -c $c cset name='DAC MIXL INF1 Switch' on >/dev/null 2>&1
@@ -96,9 +98,9 @@ function post_init()
     udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
     [ -n "$udc" ] && setprop sys.usb.controller "$udc"
 
-    # Load Wi-Fi, Audio (SSP2 -> RT5640 AIF1 quirk 0x00443423), and Bluetooth modules
+    # Load Wi-Fi, Audio (DMI auto-selects SSP0->AIF1 25MHz + SUS GPIO 27 jack), and Bluetooth modules
     modprobe r8723bs 2>/dev/null || true
-    modprobe snd-soc-sst-bytcr-rt5640 quirk=0x00443423 2>/dev/null || true
+    modprobe snd-soc-sst-bytcr-rt5640 2>/dev/null || true
     modprobe hci_uart 2>/dev/null || true
 
     setup_tr10rs1_audio
