@@ -1,0 +1,75 @@
+#!/system/bin/sh
+# Post-boot setup para Canaima TR10RS1 (Android 8.1 Go)
+# 1) Desbloquea barra de navegación (Home/Recents/QuickSettings/Engranaje) y aplica optimizaciones UI
+# 2) Enlaza USB ConfigFS (dwc3.0.auto) y mantiene ADB USB + Wi-Fi (5555) activo
+# 3) Reaplica rutas ALSA bytcr-rt5640 (SSP2 -> AIF1) por si audioserver reseteó el mixer
+
+i=0
+while [ $i -lt 60 ]; do
+    if settings put global device_provisioned 1 2>/dev/null; then
+        settings put secure user_setup_complete 1
+        settings put global adb_enabled 1
+        settings put global development_settings_enabled 1
+        if [ "$(settings get global tr10rs1_go_init)" != "1" ]; then
+            settings put global window_animation_scale 0.0
+            settings put global transition_animation_scale 0.0
+            settings put global animator_duration_scale 0.35
+            settings put global webview_multiprocess 0
+            settings put secure screensaver_enabled 0
+            settings put global wifi_networks_available_notification_on 0
+            settings put system screen_off_timeout 30000
+            settings put global tr10rs1_go_init 1
+        fi
+        break
+    fi
+    sleep 2
+    i=$((i + 1))
+done
+
+# Configurar USB ConfigFS (ADB + MTP) y enlazar UDC Bay Trail (dwc3.0.auto)
+UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+if [ -n "$UDC" ]; then
+    setprop sys.usb.controller "$UDC"
+    setprop sys.usb.configfs 1
+    setprop persist.sys.usb.config adb
+    setprop sys.usb.config adb
+    if [ ! -L /config/usb_gadget/g1/configs/b.1/f1 ]; then
+        echo adb > /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration 2>/dev/null || true
+        ln -s /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1 2>/dev/null || true
+    fi
+    if [ -z "$(cat /config/usb_gadget/g1/UDC 2>/dev/null)" ]; then
+        echo "$UDC" > /config/usb_gadget/g1/UDC 2>/dev/null || true
+    fi
+fi
+
+# Reasegurar ADB TCP 5555 + USB
+setprop service.adb.tcp.port 5555
+
+# Reaplicar rutas ALSA bytcr-rt5640 (SSP2 -> AIF1 -> Stereo Speaker)
+if [ -r /proc/asound/card0/id ] && [ "$(cat /proc/asound/card0/id)" = "bytcrrt5640" ]; then
+    alsa_amixer -c 0 cset name='media0_out mix 0 media0_in Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='media0_out mix 0 media1_in Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='media0_in Gain 0 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='media0_in Gain 0 Volume' 0,0 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='media1_in Gain 0 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='media1_in Gain 0 Volume' 0,0 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='pcm0_in Gain 0 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='pcm0_in Gain 0 Volume' 0,0 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='codec_out0 mix 0 pcm0_in Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='codec_out0 Gain 0 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='codec_out0 Gain 0 Volume' 0,0 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='DAC MIXL INF1 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='DAC MIXR INF1 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Stereo DAC MIXL DAC L1 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Stereo DAC MIXR DAC R1 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='DAC1 Playback Volume' 175,175 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='SPK MIXL DAC L1 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='SPK MIXR DAC R1 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='SPOL MIX SPKVOL L Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='SPOR MIX SPKVOL R Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Speaker Channel Switch' on,on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Speaker L Playback Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Speaker R Playback Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Speaker Playback Volume' 35,35 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Speaker Switch' on >/dev/null 2>&1
+fi

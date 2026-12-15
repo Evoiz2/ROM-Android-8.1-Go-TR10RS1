@@ -138,9 +138,10 @@ sudo chmod 0644 "$SYS_PREFIX/vendor/overlay/TR10RS1GoFrameworkOverlay.apk"
 
 sudo cp "$ROOT_DIR/system_mods/vendor/etc/init.sh" "$SYS_PREFIX/vendor/etc/init.sh"
 sudo cp "$ROOT_DIR/system_mods/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/mixer_paths.xml"
+sudo cp "$ROOT_DIR/system_mods/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/etc/mixer_paths.xml"
 sudo cp "$ROOT_DIR/system_mods/vendor/etc/fg_config_xpwr.bin" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
 sudo chmod 0755 "$SYS_PREFIX/vendor/etc/init.sh"
-sudo chmod 0644 "$SYS_PREFIX/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
+sudo chmod 0644 "$SYS_PREFIX/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
 
 # Goodix GT9271 firmware config & Android IDC touchScreen profiles (PotatoCharge kernel_moderno fix)
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin"
@@ -175,11 +176,13 @@ else
   sudo cpio -idmu --no-absolute-filenames < "$WORK_DIR/iso/ramdisk.img" >/dev/null 2>&1
 fi
 
-sudo mkdir -p ./factory ./config ./logs
+sudo mkdir -p ./factory ./config ./logs ./sbin
 sudo cp "$ROOT_DIR/system_mods/fstab.TR10RS1_1" ./fstab.TR10RS1_1
 sudo chmod 0640 ./fstab.TR10RS1_1
 sudo cp "$ROOT_DIR/system_mods/init.tr10rs1_go.rc" ./init.tr10rs1_go.rc
 sudo chmod 0750 ./init.tr10rs1_go.rc
+sudo cp "$ROOT_DIR/system_mods/tr10rs1_postboot.sh" ./sbin/tr10rs1_postboot.sh
+sudo chmod 0755 ./sbin/tr10rs1_postboot.sh
 
 # Patch ramdisk default.prop so ro.adb.secure=0 / ro.secure=0 / mtp,adb are active at early boot
 if sudo test -f ./default.prop; then
@@ -192,6 +195,8 @@ overrides = {
     "ro.debuggable": "1",
     "persist.sys.usb.config": "adb",
     "sys.usb.config": "adb",
+    "service.adb.tcp.port": "5555",
+    "persist.adb.tcp.port": "5555",
 }
 seen = set()
 out = []
@@ -267,7 +272,7 @@ mkbootimg \
   --ramdisk_offset 0x01000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr intel_idle.max_cstate=1 console=tty0 loglevel=7 ignore_loglevel security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr console=tty0 loglevel=4 security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 snd_soc_sst_bytcr_rt5640.quirk=0x00443423 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"

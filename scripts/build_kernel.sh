@@ -85,6 +85,42 @@ if "TR10RS1: cleared direct_irq_en on SUS GPIO 3" not in s2:
     assert old_irq_excl in s2, "pinctrl-baytrail.c irq valid_mask needle not found"
     open(p2, "w", encoding="utf-8", newline="\n").write(s2.replace(old_irq_excl, new_irq_excl, 1))
     print("Patched drivers/pinctrl/intel/pinctrl-baytrail.c for TR10RS1 Goodix SUS GPIO 3 IRQ")
+
+# Enable Intel xHCI USB dual-role switch on Bay Trail (PCI 8086:0f35) + axp288_extcon binding
+p3 = "drivers/usb/host/xhci-pci.c"
+s3 = open(p3, "r", encoding="utf-8").read()
+old_xhci = (
+    "\tif (pdev->vendor == PCI_VENDOR_ID_INTEL &&\n"
+    "\t    (pdev->device == PCI_DEVICE_ID_INTEL_CHERRYVIEW_XHCI ||\n"
+    "\t     pdev->device == PCI_DEVICE_ID_INTEL_SUNRISEPOINT_LP_XHCI ||\n"
+    "\t     pdev->device == PCI_DEVICE_ID_INTEL_APL_XHCI))\n"
+    "\t\txhci->quirks |= XHCI_INTEL_USB_ROLE_SW;"
+)
+new_xhci = (
+    "\tif (pdev->vendor == PCI_VENDOR_ID_INTEL &&\n"
+    "\t    (pdev->device == 0x0f35 ||\n"
+    "\t     pdev->device == PCI_DEVICE_ID_INTEL_CHERRYVIEW_XHCI ||\n"
+    "\t     pdev->device == PCI_DEVICE_ID_INTEL_SUNRISEPOINT_LP_XHCI ||\n"
+    "\t     pdev->device == PCI_DEVICE_ID_INTEL_APL_XHCI))\n"
+    "\t\txhci->quirks |= XHCI_INTEL_USB_ROLE_SW;"
+)
+if "pdev->device == 0x0f35" not in s3:
+    assert old_xhci in s3, "xhci-pci.c XHCI_INTEL_USB_ROLE_SW needle not found"
+    open(p3, "w", encoding="utf-8", newline="\n").write(s3.replace(old_xhci, new_xhci, 1))
+    print("Patched drivers/usb/host/xhci-pci.c for Bay Trail 0x0f35 USB role switch")
+
+p4 = "drivers/extcon/extcon-axp288.c"
+s4 = open(p4, "r", encoding="utf-8").read()
+old_axp = "\t{ X86_VENDOR_INTEL, 6, INTEL_FAM6_ATOM_AIRMONT, X86_FEATURE_ANY },\n\t{}\n};"
+new_axp = (
+    "\t{ X86_VENDOR_INTEL, 6, INTEL_FAM6_ATOM_AIRMONT, X86_FEATURE_ANY },\n"
+    "\t{ X86_VENDOR_INTEL, 6, INTEL_FAM6_ATOM_SILVERMONT, X86_FEATURE_ANY },\n"
+    "\t{}\n};"
+)
+if "INTEL_FAM6_ATOM_SILVERMONT" not in s4:
+    assert old_axp in s4, "extcon-axp288.c cherry_trail_cpu_ids needle not found"
+    open(p4, "w", encoding="utf-8", newline="\n").write(s4.replace(old_axp, new_axp, 1))
+    print("Patched drivers/extcon/extcon-axp288.c for Bay Trail Silvermont USB role switch")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."

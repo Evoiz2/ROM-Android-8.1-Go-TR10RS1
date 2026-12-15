@@ -5,12 +5,13 @@
     <bool name="config_sms_capable">false</bool>
 
     <!-- UI y animaciones ultraligeras para Atom Z3735F + 1 GB RAM -->
+    <!-- Nota: config_enableWallpaperService DEBE ser true en Android 8.1 Oreo (SystemUI WallpaperColors NPE si es false) -->
     <bool name="config_animateScreenLights">false</bool>
-    <bool name="config_enableWallpaperService">false</bool>
+    <bool name="config_enableWallpaperService">true</bool>
     <bool name="config_dozeAfterScreenOff">false</bool>
     <bool name="config_enableAutoPowerModes">true</bool>
     <bool name="config_allowAllRotations">true</bool>
 
-    <!-- Desactivar miniaturas de Recents en alta resolución (ahorra 30-60 MB RAM) -->
-    <item name="config_highResTaskSnapshotScale" format="float" type="dimen">0.0</item>
+    <!-- Miniaturas de Recents en muy baja resolución (ahorra 30-50 MB RAM sin crashear 0x0 bitmap) -->
+    <item name="config_highResTaskSnapshotScale" format="float" type="dimen">0.25</item>
 </resources>

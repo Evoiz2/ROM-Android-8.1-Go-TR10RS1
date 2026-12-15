@@ -1,5 +1,60 @@
 # TR10RS1 Bay Trail hardware hooks for Android-x86 8.1 /system/etc/init.sh
 
+function setup_tr10rs1_audio()
+{
+    local c cid
+    for c in $(grep '\[.*\]' /proc/asound/cards 2>/dev/null | awk '{print $1}'); do
+        cid=$(cat /proc/asound/card$c/id 2>/dev/null)
+        if [ "$cid" = "bytcrrt5640" ]; then
+            # 1) Intel Bay Trail SST DSP mixer (TR10RS1 factory routing: SSP2 -> RT5640 AIF1)
+            alsa_amixer -c $c cset name='media0_out mix 0 media0_in Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='media0_out mix 0 media1_in Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='media0_in Gain 0 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='media0_in Gain 0 Volume' 0,0 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='media1_in Gain 0 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='media1_in Gain 0 Volume' 0,0 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='pcm0_in Gain 0 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='pcm0_in Gain 0 Volume' 0,0 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='codec_out0 mix 0 pcm0_in Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='codec_out0 Gain 0 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='codec_out0 Gain 0 Volume' 0,0 >/dev/null 2>&1
+
+            # 2) Realtek RT5640 AIF1 (INF1 -> DAC1 -> Stereo DAC)
+            alsa_amixer -c $c cset name='DAC MIXL INF1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='DAC MIXR INF1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Stereo DAC MIXL DAC L1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Stereo DAC MIXR DAC R1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='DAC1 Playback Volume' 175,175 >/dev/null 2>&1
+
+            # 3) Stereo Speaker output
+            alsa_amixer -c $c cset name='SPK MIXL DAC L1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='SPK MIXR DAC R1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='SPOL MIX SPKVOL L Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='SPOR MIX SPKVOL R Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Speaker Channel Switch' on,on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Speaker L Playback Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Speaker R Playback Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Speaker Playback Volume' 35,35 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Speaker Switch' on >/dev/null 2>&1
+
+            # 4) Headphone path prepared
+            alsa_amixer -c $c cset name='OUT MIXL DAC L1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='OUT MIXR DAC R1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='HPO MIX HPVOL Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='HPO MIX DAC1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='HP Playback Volume' 31,31 >/dev/null 2>&1
+
+            # 5) Internal microphone (IN3)
+            alsa_amixer -c $c cset name='RECMIXL BST3 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='RECMIXR BST3 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Stereo ADC MIXL ADC1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Stereo ADC MIXR ADC1 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='ADC Capture Switch' on,on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Internal Mic Switch' on >/dev/null 2>&1
+        fi
+    done
+}
+
 function init_misc()
 {
     setprop ro.product.manufacturer "ECS"
@@ -41,10 +96,12 @@ function post_init()
     udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
     [ -n "$udc" ] && setprop sys.usb.controller "$udc"
 
-    # Load Wi-Fi, Audio, and Bluetooth kernel modules after /system/etc/firmware is available
+    # Load Wi-Fi, Audio (SSP2 -> RT5640 AIF1 quirk 0x00443423), and Bluetooth modules
     modprobe r8723bs 2>/dev/null || true
-    modprobe snd-soc-sst-bytcr-rt5640 2>/dev/null || true
+    modprobe snd-soc-sst-bytcr-rt5640 quirk=0x00443423 2>/dev/null || true
     modprobe hci_uart 2>/dev/null || true
+
+    setup_tr10rs1_audio
 
     # Backlight permissions
     for b in /sys/class/backlight/*/brightness; do
@@ -55,4 +112,5 @@ function post_init()
 function post_bootcomplete()
 {
     setprop app.setupwizard.disable 1
+    setup_tr10rs1_audio
 }
