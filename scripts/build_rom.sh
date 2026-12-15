@@ -255,7 +255,7 @@ mkbootimg \
   --ramdisk_offset 0x01000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr intel_idle.max_cstate=1 console=tty0 loglevel=7 ignore_loglevel androidboot.bootmedia=sdcard androidboot.hardware=TR10RS1_1 androidboot.selinux=disabled selinux=0 watchdog.watchdog_thresh=60 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 oops=panic panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr intel_idle.max_cstate=1 console=tty0 loglevel=7 ignore_loglevel androidboot.bootmedia=sdcard androidboot.hardware=TR10RS1_1 androidboot.selinux=disabled selinux=0 watchdog.watchdog_thresh=60 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 i915.fastboot=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"

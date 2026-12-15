@@ -28,6 +28,41 @@ grep -E "^CONFIG_(64BIT|IA32_EMULATION|EFI_STUB|FB_EFI|DRM_I915|PWM_LPSS|BACKLIG
 # Fix GCC 10+ -fno-common multiple definition of __force_order in 4.19 x86_64 boot/compressed
 grep -q -- "-fcommon" arch/x86/boot/compressed/Makefile || echo 'KBUILD_CFLAGS += -fcommon' >> arch/x86/boot/compressed/Makefile
 
+# Fix maurossi/linux 4.19 custom do_invalid_op() missing fixup_bug() for kernel-mode WARN() traps
+python3 - <<'PY'
+p = "arch/x86/kernel/traps.c"
+s = open(p, "r", encoding="utf-8").read()
+needle = "\tprev_state = exception_enter();\n\n\tif (copy_from_user((void *)&opcode.byte[0],"
+patch = (
+    "\tprev_state = exception_enter();\n\n"
+    "\tif (!user_mode(regs)) {\n"
+    "\t\tdo_error_trap(regs, error_code, \"invalid opcode\", X86_TRAP_UD, SIGILL);\n"
+    "\t\texception_exit(prev_state);\n"
+    "\t\treturn;\n"
+    "\t}\n\n"
+    "\tif (copy_from_user((void *)&opcode.byte[0],"
+)
+if "do_error_trap(regs, error_code, \"invalid opcode\"" not in s:
+    assert needle in s, "traps.c do_invalid_op needle not found"
+    open(p, "w", encoding="utf-8", newline="\n").write(s.replace(needle, patch, 1))
+    print("Patched arch/x86/kernel/traps.c for kernel-mode WARN/BUG fixup")
+
+p2 = "drivers/pinctrl/intel/pinctrl-baytrail.c"
+s2 = open(p2, "r", encoding="utf-8").read()
+old_warn = (
+    "\t\tWARN(readl(conf_reg) & BYT_DIRECT_IRQ_EN,\n"
+    "\t\t     \"Potential Error: Setting GPIO with direct_irq_en to output\");"
+)
+new_info = (
+    "\t\tif (readl(conf_reg) & BYT_DIRECT_IRQ_EN)\n"
+    "\t\t\tdev_info_once(&vg->pdev->dev,\n"
+    "\t\t\t\t      \"Potential Error: Setting GPIO with direct_irq_en to output\\n\");"
+)
+if old_warn in s2:
+    open(p2, "w", encoding="utf-8", newline="\n").write(s2.replace(old_warn, new_info, 1))
+    print("Patched drivers/pinctrl/intel/pinctrl-baytrail.c WARN -> dev_info_once")
+PY
+
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
 make -j"$(nproc)" ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" bzImage modules
 
