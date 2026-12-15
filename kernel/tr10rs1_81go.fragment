@@ -7,9 +7,13 @@
 
 CONFIG_64BIT=y
 CONFIG_IA32_EMULATION=y
+# CONFIG_RANDOMIZE_BASE is not set
 CONFIG_EFI=y
 CONFIG_EFI_STUB=y
 CONFIG_FB_EFI=y
+CONFIG_VT=y
+CONFIG_VT_CONSOLE=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
 
 # --- Video Intel Bay Trail (i915) y Backlight integrados (=y) para dar imagen al arranque ---
 CONFIG_AGP=y

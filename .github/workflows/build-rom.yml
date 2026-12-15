@@ -57,6 +57,13 @@ jobs:
           chmod +x scripts/build_rom.sh
           ./scripts/build_rom.sh
 
+      - name: Upload standalone boot.img artifact (fast test flash)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tr10rs1-boot-img
+          path: out/ROM_ANDROID_8.1_GO_TR10RS1/boot.img
+          retention-days: 14
+
       - name: Upload ROM package artifact
         uses: actions/upload-artifact@v4
         with:

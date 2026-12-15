@@ -174,6 +174,7 @@ else
   sudo cpio -idmu --no-absolute-filenames < "$WORK_DIR/iso/ramdisk.img" >/dev/null 2>&1
 fi
 
+sudo mkdir -p ./factory ./config ./logs
 sudo cp "$ROOT_DIR/system_mods/fstab.TR10RS1_1" ./fstab.TR10RS1_1
 sudo chmod 0640 ./fstab.TR10RS1_1
 sudo cp "$ROOT_DIR/system_mods/init.tr10rs1_go.rc" ./init.tr10rs1_go.rc
@@ -221,6 +222,11 @@ for cand in init.android_x86.rc init.x86.rc; do
 done
 [ -n "$BASE_INIT_RC" ] || { echo "Error: base x86 init.rc not found in ramdisk" >&2; sudo ls -la >&2; exit 1; }
 sudo cp "$BASE_INIT_RC" ./init.TR10RS1_1.rc
+echo "=== Base init RC ($BASE_INIT_RC) mount/fs lines ==="
+sudo grep -nE "on fs|mount_all|fstab" ./init.TR10RS1_1.rc || echo "(no mount_all in $BASE_INIT_RC)"
+if ! sudo grep -q "mount_all" ./init.TR10RS1_1.rc; then
+  printf '\non fs\n    mount_all /fstab.${ro.hardware}\n' | sudo tee -a ./init.tr10rs1_go.rc >/dev/null
+fi
 if ! sudo grep -q "init.tr10rs1_go.rc" ./init.TR10RS1_1.rc; then
   printf '\nimport /init.tr10rs1_go.rc\n' | sudo tee -a ./init.TR10RS1_1.rc >/dev/null
 fi
@@ -249,7 +255,7 @@ mkbootimg \
   --ramdisk_offset 0x01000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "loglevel=4 androidboot.bootmedia=sdcard androidboot.hardware=TR10RS1_1 androidboot.selinux=disabled selinux=0 watchdog.watchdog_thresh=60 androidboot.spid=xxxx:xxxx:xxxx:xxxx:xxxx:xxxx androidboot.serialno=01234567890123456789 oops=panic panic=40 vga=current i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr intel_idle.max_cstate=1 console=tty0 loglevel=7 ignore_loglevel androidboot.bootmedia=sdcard androidboot.hardware=TR10RS1_1 androidboot.selinux=disabled selinux=0 watchdog.watchdog_thresh=60 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 oops=panic panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"
