@@ -23,7 +23,10 @@ make ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" android-x86_64_defconfig
 make ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" olddefconfig
 
 echo "=== Verifying critical built-in kernel options ==="
-grep -E "^CONFIG_(64BIT|IA32_EMULATION|EFI_STUB|FB_EFI|DRM_I915|PWM_LPSS|BACKLIGHT_PWM|SDCARD_FS|USB_DWC3|USB_CONFIGFS_F_FS|ZRAM|TOUCHSCREEN_GOODIX|ACPI_TABLE_UPGRADE|AXP288_FUEL_GAUGE)=" .config || true
+grep -E "^CONFIG_(64BIT|IA32_EMULATION|EFI_STUB|FB_EFI|DRM_I915|PWM_LPSS|BACKLIGHT_PWM|SDCARD_FS|USB_DWC3|USB_CONFIGFS_F_FS|ZSMALLOC|ZRAM|TOUCHSCREEN_GOODIX|ACPI_TABLE_UPGRADE|AXP288_FUEL_GAUGE)=" .config || true
+
+# Fix GCC 10+ -fno-common multiple definition of __force_order in 4.19 x86_64 boot/compressed
+grep -q -- "-fcommon" arch/x86/boot/compressed/Makefile || echo 'KBUILD_CFLAGS += -fcommon' >> arch/x86/boot/compressed/Makefile
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
 make -j"$(nproc)" ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" bzImage modules
