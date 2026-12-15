@@ -40,7 +40,10 @@ if [ ! -s "$DL_DIR/AuroraStore.apk" ]; then
 fi
 
 echo "[3/7] Extracting Android-x86 8.1-r6 system.img & ramdisk.img..."
-7z x -y -o"$WORK_DIR/iso" "$DL_DIR/android-x86-8.1-r6.iso" ramdisk.img system.sfs >/dev/null
+7z x -y -o"$WORK_DIR/iso" "$DL_DIR/android-x86-8.1-r6.iso" ramdisk.img initrd.img system.sfs >/dev/null
+test -s "$WORK_DIR/iso/initrd.img" || { echo "Error: initrd.img missing from ISO" >&2; exit 1; }
+echo "=== android-x86 initrd /init (first stage) key lines ==="
+( cd "$WORK_DIR" && mkdir -p initrd_peek && cd initrd_peek && zcat "$WORK_DIR/iso/initrd.img" | cpio -id init 2>/dev/null && grep -nE "build.prop|RAMDISK|ROOT:-|check_root|switch_root" init ) || true
 unsquashfs -d "$WORK_DIR/sfs" "$WORK_DIR/iso/system.sfs" >/dev/null
 mv "$WORK_DIR/sfs/system.img" "$WORK_DIR/system_raw.img"
 rm -f "$WORK_DIR/iso/system.sfs" "$DL_DIR/android-x86-8.1-r6.iso"
@@ -160,11 +163,9 @@ sudo umount "$WORK_DIR/mnt_sys"
 rm -f "$WORK_DIR/system_raw.img"
 sudo e2fsck -fy "$WORK_DIR/system_clean.raw" || true
 
-echo "[6/7] Converting system.img to droidboot-compatible Sparse v1.0 (no FILL 0xCAC2)..."
-python3 "$ROOT_DIR/scripts/raw2simg_droidboot.py" "$WORK_DIR/system_clean.raw" "$RELEASE_DIR/system.img"
-rm -f "$WORK_DIR/system_clean.raw"
+echo "SYS_PREFIX=$SYS_PREFIX"
 
-echo "[7/7] Building ramdisk + ACPI SSDT + boot.img..."
+echo "[6/7] Building Android ramdisk.img (stored inside /system partition root for android-x86 initrd)..."
 pushd "$WORK_DIR/ramdisk" >/dev/null
 if gzip -t "$WORK_DIR/iso/ramdisk.img" 2>/dev/null; then
   gzip -dc "$WORK_DIR/iso/ramdisk.img" | sudo cpio -idmu --no-absolute-filenames >/dev/null 2>&1
@@ -228,7 +229,7 @@ if ! sudo grep -q "mount_all" ./init.TR10RS1_1.rc; then
   printf '\non fs\n    mount_all /fstab.${ro.hardware}\n' | sudo tee -a ./init.tr10rs1_go.rc >/dev/null
 fi
 if ! sudo grep -q "init.tr10rs1_go.rc" ./init.TR10RS1_1.rc; then
-  printf '\nimport /init.tr10rs1_go.rc\n' | sudo tee -a ./init.TR10RS1_1.rc >/dev/null
+  sudo sh -c '{ printf "import /init.tr10rs1_go.rc\n"; cat ./init.TR10RS1_1.rc; } > ./init.TR10RS1_1.rc.tmp && mv ./init.TR10RS1_1.rc.tmp ./init.TR10RS1_1.rc'
 fi
 sudo chmod 0750 ./init.TR10RS1_1.rc
 
@@ -243,9 +244,20 @@ done
 sudo sh -c 'find . | sort | cpio -o -H newc | gzip -9 > ../ramdisk_android.cpio.gz'
 popd >/dev/null
 
+# android-x86 first stage: initrd.img (busybox) mounts /system (ROOT=), loads modules, mounts /data (DATA=),
+# unpacks /ramdisk.img from the system partition root, then switch_root into Android /init.
+sudo debugfs -w -R "write $WORK_DIR/ramdisk_android.cpio.gz ramdisk.img" "$WORK_DIR/system_clean.raw"
+sudo debugfs -R "stat ramdisk.img" "$WORK_DIR/system_clean.raw" | head -n 5
+sudo debugfs -R "ls -l /" "$WORK_DIR/system_clean.raw" | head -n 40
+sudo e2fsck -fy "$WORK_DIR/system_clean.raw" || true
+
+echo "[7/7] Converting system.img to droidboot-compatible Sparse v1.0 (no FILL 0xCAC2) + boot.img..."
+python3 "$ROOT_DIR/scripts/raw2simg_droidboot.py" "$WORK_DIR/system_clean.raw" "$RELEASE_DIR/system.img"
+rm -f "$WORK_DIR/system_clean.raw"
+
 ACPI_CPIO="$ROOT_DIR/kernel/acpi/tr10rs1_touch.cpio"
 [ -s "$ACPI_CPIO" ] || ACPI_CPIO="$KERNEL_OUT/acpi_override.cpio"
-cat "$ACPI_CPIO" "$WORK_DIR/ramdisk_android.cpio.gz" > "$WORK_DIR/ramdisk_combined.img"
+cat "$ACPI_CPIO" "$WORK_DIR/iso/initrd.img" > "$WORK_DIR/ramdisk_combined.img"
 
 mkbootimg \
   --kernel "$KERNEL_OUT/bzImage" \
@@ -255,7 +267,7 @@ mkbootimg \
   --ramdisk_offset 0x01000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr intel_idle.max_cstate=1 console=tty0 loglevel=7 ignore_loglevel androidboot.bootmedia=sdcard androidboot.hardware=TR10RS1_1 androidboot.selinux=disabled selinux=0 watchdog.watchdog_thresh=60 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 i915.fastboot=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr intel_idle.max_cstate=1 console=tty0 loglevel=7 ignore_loglevel security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk0p15 DATA=mmcblk0p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"
