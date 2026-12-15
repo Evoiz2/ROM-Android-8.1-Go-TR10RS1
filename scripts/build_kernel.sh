@@ -325,7 +325,8 @@ if "TR10RS1_EXT_HP_JACK" not in s5:
     open(p5, "w", encoding="utf-8", newline="\n").write(s5)
     print("Patched sound/soc/intel/boards/bytcr_rt5640.c for TR10RS1 SSP0-AIF1 + SUS GPIO 27 jack")
 
-# 6) USB Device DWC3 PCI (8086:0f37 + TI TUSB1210 ULPI PHY): force USB 2.0 high-speed & disable SUSPHY
+# 6) USB Device DWC3 PCI (8086:0f37 + TI TUSB1210 ULPI PHY): force USB 2.0 high-speed,
+#    disable SUSPHY, and re-enable Bay Trail ULPI refclock on resume (prevents ep0out failure)
 p6 = "drivers/usb/dwc3/dwc3-pci.c"
 s6 = open(p6, "r", encoding="utf-8").read()
 if "TR10RS1_BYT_DWC3_HS" not in s6:
@@ -349,10 +350,30 @@ if "TR10RS1_BYT_DWC3_HS" not in s6:
     )
     assert dwc_old in s6, "dwc3-pci.c dwc3_pci_intel_properties needle not found"
     s6 = s6.replace(dwc_old, dwc_new, 1)
-    open(p6, "w", encoding="utf-8", newline="\n").write(s6)
-    print("Patched drivers/usb/dwc3/dwc3-pci.c for Bay Trail ULPI high-speed & dis_u2_susphy")
 
-# 7) Wi-Fi RTL8723BS stability: disable aggressive IPS / LPS power-save defaults that drop WLAN
+    dwc_res_old = (
+        "static int dwc3_pci_resume(struct device *dev)\n"
+        "{\n"
+        "\tstruct dwc3_pci\t\t*dwc = dev_get_drvdata(dev);\n\n"
+        "\treturn dwc3_pci_dsm(dwc, PCI_INTEL_BXT_STATE_D0);\n"
+        "}"
+    )
+    dwc_res_new = (
+        "static int dwc3_pci_resume(struct device *dev)\n"
+        "{\n"
+        "\tstruct dwc3_pci\t\t*dwc = dev_get_drvdata(dev);\n\n"
+        "\tif (dwc->pci->vendor == PCI_VENDOR_ID_INTEL &&\n"
+        "\t    dwc->pci->device == PCI_DEVICE_ID_INTEL_BYT)\n"
+        "\t\tdwc3_byt_enable_ulpi_refclock(dwc->pci);\n\n"
+        "\treturn dwc3_pci_dsm(dwc, PCI_INTEL_BXT_STATE_D0);\n"
+        "}"
+    )
+    assert dwc_res_old in s6, "dwc3-pci.c dwc3_pci_resume needle not found"
+    s6 = s6.replace(dwc_res_old, dwc_res_new, 1)
+    open(p6, "w", encoding="utf-8", newline="\n").write(s6)
+    print("Patched drivers/usb/dwc3/dwc3-pci.c for Bay Trail ULPI high-speed, dis_u2_susphy & resume refclk")
+
+# 7) Wi-Fi RTL8723BS stability: disable IPS / LPS defaults, block cfg80211 runtime PS override & LPS_Enter
 p7 = "drivers/staging/rtl8723bs/os_dep/os_intfs.c"
 s7 = open(p7, "r", encoding="utf-8").read()
 if "rtw_ips_mode = IPS_NONE" not in s7:
@@ -367,6 +388,252 @@ if "rtw_ips_mode = IPS_NONE" not in s7:
         s7 = s7.replace(old, new, 1)
     open(p7, "w", encoding="utf-8", newline="\n").write(s7)
     print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c to disable IPS/LPS drops")
+
+p7b = "drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c"
+s7b = open(p7b, "r", encoding="utf-8").read()
+if "TR10RS1_NO_CFG80211_PS" not in s7b:
+    ps_old = (
+        "\trtw_wdev_priv->power_mgmt = enabled;\n\n"
+        "\tif (!enabled)\n"
+        "\t\tLPS_Leave(padapter, \"CFG80211_PWRMGMT\");"
+    )
+    ps_new = (
+        "\t/* TR10RS1_NO_CFG80211_PS: prevent wpa_supplicant from re-enabling 802.11 PS */\n"
+        "\trtw_wdev_priv->power_mgmt = false;\n"
+        "\tLPS_Leave(padapter, \"CFG80211_PWRMGMT\");"
+    )
+    assert ps_old in s7b, "ioctl_cfg80211.c cfg80211_rtw_set_power_mgmt needle not found"
+    s7b = s7b.replace(ps_old, ps_new, 1)
+    open(p7b, "w", encoding="utf-8", newline="\n").write(s7b)
+    print("Patched drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c to keep power_mgmt=false")
+
+p7c = "drivers/staging/rtl8723bs/core/rtw_pwrctrl.c"
+s7c = open(p7c, "r", encoding="utf-8").read()
+if "TR10RS1_NO_LPS_ENTER" not in s7c:
+    lps_old = (
+        "\tif (rtw_btcoex_IsBtControlLps(padapter) == true)\n"
+        "\t\treturn;"
+    )
+    lps_new = (
+        "\t/* TR10RS1_NO_LPS_ENTER: disable FW LPS mode 2 (causes 20KB/s throttle & drops) */\n"
+        "\treturn;\n"
+        "\tif (rtw_btcoex_IsBtControlLps(padapter) == true)\n"
+        "\t\treturn;"
+    )
+    assert lps_old in s7c, "rtw_pwrctrl.c LPS_Enter needle not found"
+    s7c = s7c.replace(lps_old, lps_new, 1)
+    open(p7c, "w", encoding="utf-8", newline="\n").write(s7c)
+    print("Patched drivers/staging/rtl8723bs/core/rtw_pwrctrl.c to bypass LPS_Enter")
+
+# 8) USB D+/D- physical analog MUX on TR10RS1 (INT33FC:02 SUS pin 1 = 'otg_gpio' from factory kernel):
+#    LOW (0) routes Micro-USB D+/D- to AXP288 PMIC for BC1.2 charger detection;
+#    HIGH (1) routes D+/D- to Bay Trail TUSB1210/DWC3 so Windows/Linux PCs detect ADB/MTP!
+p8 = "drivers/extcon/extcon-axp288.c"
+s8 = open(p8, "r", encoding="utf-8").read()
+if "TR10RS1_USB_OTG_MUX" not in s8:
+    inc8_old = "#include <linux/workqueue.h>\n"
+    inc8_new = (
+        "#include <linux/workqueue.h>\n"
+        "#include <linux/gpio/consumer.h>\n"
+        "#include <linux/gpio/machine.h>\n"
+        "#include <linux/dmi.h>\n"
+    )
+    assert inc8_old in s8, "extcon-axp288.c workqueue.h needle not found"
+    s8 = s8.replace(inc8_old, inc8_new, 1)
+
+    st8_old = (
+        "\tunsigned int previous_cable;\n"
+        "\tbool vbus_attach;\n"
+        "};"
+    )
+    st8_new = (
+        "\tunsigned int previous_cable;\n"
+        "\tbool vbus_attach;\n"
+        "\t/* TR10RS1_USB_OTG_MUX: SUS pin 1 (INT33FC:02 pin 1) D+/D- mux */\n"
+        "\tstruct gpio_desc *otg_mux;\n"
+        "\tstruct delayed_work mux_check_work;\n"
+        "};\n\n"
+        "static struct gpiod_lookup_table tr10rs1_usb_mux_gpio_table = {\n"
+        "\t.dev_id = \"axp288_extcon\",\n"
+        "\t.table = {\n"
+        "\t\tGPIO_LOOKUP(\"INT33FC:02\", 1, \"otg-mux\", GPIO_ACTIVE_HIGH),\n"
+        "\t\t{}\n"
+        "\t},\n"
+        "};\n"
+        "static bool tr10rs1_usb_mux_table_added;"
+    )
+    assert st8_old in s8, "extcon-axp288.c struct info needle not found"
+    s8 = s8.replace(st8_old, st8_new, 1)
+
+    evt8_old = (
+        "\tif (vbus_attach) {\n"
+        "\t\textcon_set_state_sync(info->edev, cable, vbus_attach);\n"
+        "\t\tif (cable == EXTCON_CHG_USB_SDP)\n"
+        "\t\t\textcon_set_state_sync(info->edev, EXTCON_USB,\n"
+        "\t\t\t\t\t\tvbus_attach);\n\n"
+        "\t\tinfo->previous_cable = cable;\n"
+        "\t}"
+    )
+    evt8_new = (
+        "\tif (vbus_attach) {\n"
+        "\t\textcon_set_state_sync(info->edev, cable, vbus_attach);\n"
+        "\t\tif (cable == EXTCON_CHG_USB_SDP)\n"
+        "\t\t\textcon_set_state_sync(info->edev, EXTCON_USB,\n"
+        "\t\t\t\t\t\tvbus_attach);\n\n"
+        "\t\tinfo->previous_cable = cable;\n"
+        "\t}\n\n"
+        "\tif (info->otg_mux) {\n"
+        "\t\tif (!vbus_attach) {\n"
+        "\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
+        "\t\t\tdev_info(info->dev, \"TR10RS1: USB detached, MUX (SUS pin 1) -> PMIC (0)\\n\");\n"
+        "\t\t} else if (cable == EXTCON_CHG_USB_SDP || cable == EXTCON_CHG_USB_CDP) {\n"
+        "\t\t\tgpiod_set_value_cansleep(info->otg_mux, 1);\n"
+        "\t\t\tdev_info(info->dev, \"TR10RS1: USB %s attached, MUX (SUS pin 1) -> DWC3 (1)\\n\",\n"
+        "\t\t\t\t cable == EXTCON_CHG_USB_CDP ? \"CDP\" : \"SDP\");\n"
+        "\t\t} else {\n"
+        "\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
+        "\t\t}\n"
+        "\t}"
+    )
+    assert evt8_old in s8, "extcon-axp288.c handle_chrg_det_event needle not found"
+    s8 = s8.replace(evt8_old, evt8_new, 1)
+
+    put8_old = (
+        "static void axp288_put_role_sw(void *data)\n"
+        "{"
+    )
+    put8_new = (
+        "static void axp288_mux_check_work(struct work_struct *work)\n"
+        "{\n"
+        "\tstruct axp288_extcon_info *info =\n"
+        "\t\tcontainer_of(work, struct axp288_extcon_info, mux_check_work.work);\n\n"
+        "\tif (axp288_get_vbus_attach(info) && info->previous_cable == EXTCON_NONE)\n"
+        "\t\taxp288_handle_chrg_det_event(info);\n"
+        "}\n\n"
+        "static void axp288_cancel_mux_work(void *data)\n"
+        "{\n"
+        "\tstruct axp288_extcon_info *info = data;\n\n"
+        "\tcancel_delayed_work_sync(&info->mux_check_work);\n"
+        "}\n\n"
+        "static void axp288_put_role_sw(void *data)\n"
+        "{"
+    )
+    assert put8_old in s8, "extcon-axp288.c put_role_sw needle not found"
+    s8 = s8.replace(put8_old, put8_new, 1)
+
+    prb8_old = (
+        "\tinfo->vbus_attach = axp288_get_vbus_attach(info);\n\n"
+        "\taxp288_extcon_log_rsi(info);"
+    )
+    prb8_new = (
+        "\tINIT_DELAYED_WORK(&info->mux_check_work, axp288_mux_check_work);\n"
+        "\tret = devm_add_action_or_reset(dev, axp288_cancel_mux_work, info);\n"
+        "\tif (ret)\n"
+        "\t\treturn ret;\n\n"
+        "\tif (dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\")) {\n"
+        "\t\tif (!tr10rs1_usb_mux_table_added) {\n"
+        "\t\t\tgpiod_add_lookup_table(&tr10rs1_usb_mux_gpio_table);\n"
+        "\t\t\ttr10rs1_usb_mux_table_added = true;\n"
+        "\t\t}\n"
+        "\t\tinfo->otg_mux = devm_gpiod_get_optional(dev, \"otg-mux\", GPIOD_OUT_LOW);\n"
+        "\t\tif (IS_ERR(info->otg_mux))\n"
+        "\t\t\treturn PTR_ERR(info->otg_mux);\n"
+        "\t\tif (info->otg_mux)\n"
+        "\t\t\tdev_info(dev, \"TR10RS1: claimed USB D+/D- MUX on SUS GPIO 1\\n\");\n"
+        "\t}\n\n"
+        "\tinfo->vbus_attach = axp288_get_vbus_attach(info);\n\n"
+        "\taxp288_extcon_log_rsi(info);"
+    )
+    assert prb8_old in s8, "extcon-axp288.c probe vbus_attach needle not found"
+    s8 = s8.replace(prb8_old, prb8_new, 1)
+
+    en8_old = (
+        "\t/* Start charger cable type detection */\n"
+        "\taxp288_extcon_enable(info);\n\n"
+        "\treturn 0;"
+    )
+    en8_new = (
+        "\t/* Start charger cable type detection */\n"
+        "\taxp288_extcon_enable(info);\n"
+        "\tif (info->otg_mux)\n"
+        "\t\tschedule_delayed_work(&info->mux_check_work, msecs_to_jiffies(1500));\n\n"
+        "\treturn 0;"
+    )
+    assert en8_old in s8, "extcon-axp288.c probe enable needle not found"
+    s8 = s8.replace(en8_old, en8_new, 1)
+    open(p8, "w", encoding="utf-8", newline="\n").write(s8)
+    print("Patched drivers/extcon/extcon-axp288.c for TR10RS1 USB D+/D- MUX (SUS GPIO 1)")
+
+# 9) TI TUSB1210 ULPI PHY: fix upstream 4.19 uninitialized stack variable 'val' corrupting reg 0x80 (DP/DM polarity)
+p9 = "drivers/phy/ti/phy-tusb1210.c"
+s9 = open(p9, "r", encoding="utf-8").read()
+if "TR10RS1_TUSB1210_INIT_VAL" not in s9:
+    tusb_old = (
+        "\tstruct tusb1210 *tusb;\n"
+        "\tu8 val, reg;\n"
+    )
+    tusb_new = (
+        "\tstruct tusb1210 *tusb;\n"
+        "\tu8 val = 0, reg = 0; /* TR10RS1_TUSB1210_INIT_VAL */\n"
+    )
+    assert tusb_old in s9, "phy-tusb1210.c val decl needle not found"
+    s9 = s9.replace(tusb_old, tusb_new, 1)
+
+    tusb_props_old = (
+        "\t/* High speed output drive strength configuration */\n"
+        "\tdevice_property_read_u8(&ulpi->dev, \"ihstx\", &val);\n"
+        "\treg = val << TUSB1210_VENDOR_SPECIFIC2_IHSTX_SHIFT;\n\n"
+        "\t/* High speed output impedance configuration */\n"
+        "\tdevice_property_read_u8(&ulpi->dev, \"zhsdrv\", &val);\n"
+        "\treg |= val << TUSB1210_VENDOR_SPECIFIC2_ZHSDRV_SHIFT;\n\n"
+        "\t/* DP/DM swap control */\n"
+        "\tdevice_property_read_u8(&ulpi->dev, \"datapolarity\", &val);\n"
+        "\treg |= val << TUSB1210_VENDOR_SPECIFIC2_DP_SHIFT;"
+    )
+    tusb_props_new = (
+        "\t/* High speed output drive strength configuration */\n"
+        "\tif (!device_property_read_u8(&ulpi->dev, \"ihstx\", &val))\n"
+        "\t\treg |= val << TUSB1210_VENDOR_SPECIFIC2_IHSTX_SHIFT;\n\n"
+        "\t/* High speed output impedance configuration */\n"
+        "\tif (!device_property_read_u8(&ulpi->dev, \"zhsdrv\", &val))\n"
+        "\t\treg |= val << TUSB1210_VENDOR_SPECIFIC2_ZHSDRV_SHIFT;\n\n"
+        "\t/* DP/DM swap control */\n"
+        "\tif (!device_property_read_u8(&ulpi->dev, \"datapolarity\", &val))\n"
+        "\t\treg |= val << TUSB1210_VENDOR_SPECIFIC2_DP_SHIFT;"
+    )
+    assert tusb_props_old in s9, "phy-tusb1210.c props needle not found"
+    s9 = s9.replace(tusb_props_old, tusb_props_new, 1)
+    open(p9, "w", encoding="utf-8", newline="\n").write(s9)
+    print("Patched drivers/phy/ti/phy-tusb1210.c to fix uninitialized val corrupting VENDOR_SPECIFIC2")
+
+# 10) Bay Trail SDIO host (INT33BB / 80860F14:02): disable SDHCI_ACPI_RUNTIME_PM & MMC_CAP_POWER_OFF_CARD
+#     so ACPI _PS3 never cuts GPO2.WFD3 (SUS GPIO 22) power to RTL8723BS Wi-Fi chip mid-session
+p10 = "drivers/mmc/host/sdhci-acpi.c"
+s10 = open(p10, "r", encoding="utf-8").read()
+if "TR10RS1_SDIO_NO_PM" not in s10:
+    sdio_old = (
+        "static const struct sdhci_acpi_slot sdhci_acpi_slot_int_sdio = {\n"
+        "\t.quirks  = SDHCI_QUIRK_BROKEN_CARD_DETECTION |\n"
+        "\t\t   SDHCI_QUIRK_NO_ENDATTR_IN_NOPDESC,\n"
+        "\t.quirks2 = SDHCI_QUIRK2_HOST_OFF_CARD_ON,\n"
+        "\t.caps    = MMC_CAP_NONREMOVABLE | MMC_CAP_POWER_OFF_CARD |\n"
+        "\t\t   MMC_CAP_WAIT_WHILE_BUSY,\n"
+        "\t.flags   = SDHCI_ACPI_RUNTIME_PM,\n"
+        "\t.pm_caps = MMC_PM_KEEP_POWER,"
+    )
+    sdio_new = (
+        "/* TR10RS1_SDIO_NO_PM: keep RTL8723BS SDIO powered and clocked (no ACPI _PS3 power-off) */\n"
+        "static const struct sdhci_acpi_slot sdhci_acpi_slot_int_sdio = {\n"
+        "\t.quirks  = SDHCI_QUIRK_BROKEN_CARD_DETECTION |\n"
+        "\t\t   SDHCI_QUIRK_NO_ENDATTR_IN_NOPDESC,\n"
+        "\t.quirks2 = SDHCI_QUIRK2_HOST_OFF_CARD_ON,\n"
+        "\t.caps    = MMC_CAP_NONREMOVABLE | MMC_CAP_WAIT_WHILE_BUSY,\n"
+        "\t.pm_caps = MMC_PM_KEEP_POWER,"
+    )
+    assert sdio_old in s10, "sdhci-acpi.c sdhci_acpi_slot_int_sdio needle not found"
+    s10 = s10.replace(sdio_old, sdio_new, 1)
+    open(p10, "w", encoding="utf-8", newline="\n").write(s10)
+    print("Patched drivers/mmc/host/sdhci-acpi.c to disable SDIO runtime PM / card power-off")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."

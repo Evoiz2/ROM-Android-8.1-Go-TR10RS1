@@ -143,11 +143,15 @@ sudo cp "$ROOT_DIR/system_mods/vendor/etc/fg_config_xpwr.bin" "$SYS_PREFIX/vendo
 sudo chmod 0755 "$SYS_PREFIX/vendor/etc/init.sh"
 sudo chmod 0644 "$SYS_PREFIX/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
 
-# Goodix GT9271 firmware config, factory RTL8723BS BT config (59B from Android 6.0), & IDC touch profiles
-sudo mkdir -p "$SYS_PREFIX/lib/firmware/rtl_bt" "$SYS_PREFIX/etc/firmware/rtl_bt"
-sudo cp "$ROOT_DIR/system_mods/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin" "$SYS_PREFIX/lib/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin"
-sudo cp "$ROOT_DIR/system_mods/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin" "$SYS_PREFIX/etc/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin"
-sudo chmod 0644 "$SYS_PREFIX/lib/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin" "$SYS_PREFIX/etc/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin"
+# Goodix GT9271 firmware config, factory RTL8723BS BT fw+config (from TR10RS1 4.4.4/6.0), & IDC touch profiles
+sudo mkdir -p "$SYS_PREFIX/lib/firmware/rtl_bt" "$SYS_PREFIX/etc/firmware/rtl_bt" "$SYS_PREFIX/vendor/firmware/rtl_bt"
+for fw_dir in "$SYS_PREFIX/lib/firmware/rtl_bt" "$SYS_PREFIX/etc/firmware/rtl_bt" "$SYS_PREFIX/vendor/firmware/rtl_bt"; do
+  sudo cp "$ROOT_DIR/system_mods/firmware/rtl_bt/rtl8723bs_fw.bin" "$fw_dir/rtl8723bs_fw.bin"
+  sudo cp "$ROOT_DIR/system_mods/firmware/rtl_bt/rtl8723bs_config-OBDA8723.bin" "$fw_dir/rtl8723bs_config-OBDA8723.bin"
+  sudo chmod 0644 "$fw_dir/rtl8723bs_fw.bin" "$fw_dir/rtl8723bs_config-OBDA8723.bin"
+done
+# Remove powerbtnd binary so Android Power Button (duplicate KEY_POWER on LNXPWRBN) never spawns
+sudo rm -f "$SYS_PREFIX/bin/powerbtnd" "$SYS_PREFIX/vendor/bin/powerbtnd" "$SYS_PREFIX/etc/init/powerbtnd.rc" "$SYS_PREFIX/vendor/etc/init/powerbtnd.rc"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/etc/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/vendor/firmware/goodix_9271_cfg.bin"
@@ -232,25 +236,28 @@ for cand in init.android_x86.rc init.x86.rc; do
 done
 [ -n "$BASE_INIT_RC" ] || { echo "Error: base x86 init.rc not found in ramdisk" >&2; sudo ls -la >&2; exit 1; }
 sudo cp "$BASE_INIT_RC" ./init.TR10RS1_1.rc
-# Disable powerbtnd (Android 6.0 TR10RS1 also disables it; avoids spurious KEY_POWER events on suspend/resume)
-sudo python3 - ./init.TR10RS1_1.rc <<'PY'
-import sys
-p = sys.argv[1]
-lines = open(p, "r", encoding="utf-8", errors="replace").readlines()
-out = []
-in_pbtnd = False
-for line in lines:
-    if line.startswith("service powerbtnd"):
-        in_pbtnd = True
-        out.append("# disabled for TR10RS1: " + line)
+# Disable powerbtnd across ALL ramdisk *.rc files (Android 6.0 TR10RS1 disables it; avoids spurious KEY_POWER events)
+sudo python3 - <<'PY'
+import glob
+for p in sorted(glob.glob("./*.rc")):
+    lines = open(p, "r", encoding="utf-8", errors="replace").readlines()
+    if not any("powerbtnd" in l for l in lines):
         continue
-    if in_pbtnd:
-        if line.startswith((" ", "\t")) or line.strip() == "":
-            out.append("# " + line if line.strip() else line)
+    out = []
+    in_pbtnd = False
+    for line in lines:
+        if line.lstrip().startswith("service powerbtnd"):
+            in_pbtnd = True
+            out.append("# disabled for TR10RS1: " + line)
             continue
-        in_pbtnd = False
-    out.append(line)
-open(p, "w", encoding="utf-8", newline="\n").writelines(out)
+        if in_pbtnd:
+            if line.startswith((" ", "\t")) or line.strip() == "":
+                out.append("# " + line if line.strip() else line)
+                continue
+            in_pbtnd = False
+        out.append(line)
+    open(p, "w", encoding="utf-8", newline="\n").writelines(out)
+    print(f"Disabled powerbtnd in ramdisk {p}")
 PY
 echo "=== Base init RC ($BASE_INIT_RC) mount/fs lines ==="
 sudo grep -nE "on fs|mount_all|fstab" ./init.TR10RS1_1.rc || echo "(no mount_all in $BASE_INIT_RC)"

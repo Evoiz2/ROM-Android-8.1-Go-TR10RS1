@@ -6,7 +6,8 @@
 
     <!-- UI y animaciones ultraligeras para Atom Z3735F + 1 GB RAM -->
     <!-- Nota: config_enableWallpaperService DEBE ser true en Android 8.1 Oreo (SystemUI WallpaperColors NPE si es false) -->
-    <bool name="config_animateScreenLights">false</bool>
+    <!-- config_animateScreenLights=true evita bloqueos de ColorFade al apagar pantalla -->
+    <bool name="config_animateScreenLights">true</bool>
     <bool name="config_enableWallpaperService">true</bool>
     <bool name="config_dozeAfterScreenOff">false</bool>
     <bool name="config_enableAutoPowerModes">true</bool>

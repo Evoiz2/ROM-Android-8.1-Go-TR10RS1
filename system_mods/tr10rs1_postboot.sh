@@ -31,18 +31,22 @@ while [ $i -lt 60 ]; do
     i=$((i + 1))
 done
 
-# Configurar USB ConfigFS (ADB) y enlazar UDC Bay Trail (dwc3.0.auto + TUSB1210 ULPI PHY)
+# Configurar USB ConfigFS (ADB) sin colisionar con init.usb.configfs.rc
 UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
 if [ -n "$UDC" ]; then
     setprop sys.usb.controller "$UDC"
     setprop sys.usb.configfs 1
-    setprop persist.sys.usb.config adb
-    setprop sys.usb.config adb
-    if [ ! -L /config/usb_gadget/g1/configs/b.1/f1 ]; then
-        echo adb > /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration 2>/dev/null || true
-        ln -s /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1 2>/dev/null || true
+    if [ "$(getprop sys.usb.config)" != "adb" ]; then
+        setprop persist.sys.usb.config adb
+        setprop sys.usb.config adb
+        sleep 1
     fi
+    # Fallback solo si init.usb.configfs.rc dejó g1/UDC vacío
     if [ -z "$(cat /config/usb_gadget/g1/UDC 2>/dev/null)" ]; then
+        if [ ! -L /config/usb_gadget/g1/configs/b.1/f1 ]; then
+            echo adb > /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration 2>/dev/null || true
+            ln -s /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1 2>/dev/null || true
+        fi
         echo "$UDC" > /config/usb_gadget/g1/UDC 2>/dev/null || true
     fi
 fi

@@ -75,15 +75,9 @@ function init_hal_bluetooth()
         t=$(cat "$r/type" 2>/dev/null)
         [ "$t" = "wlan" -o "$t" = "bluetooth" ] && echo 1 > "$r/state"
     done
-
-    if dmesg -t | grep -qE '8723bs.*BT|OBDA8723'; then
-        local tty
-        tty=$(dmesg -t | grep -E 'tty.*MMIO' | awk '{print $2}' | head -1)
-        if [ -n "$tty" ] && [ -e "$tty" ]; then
-            ln -sf "$tty" /dev/rtk_h5
-            start rtk_hciattach
-        fi
-    fi
+    # OBDA8723:00 (RTL8723BS BT) is probed natively by kernel hci_h5 serdev
+    # using /lib/firmware/rtl_bt/rtl8723bs_fw.bin + rtl8723bs_config-OBDA8723.bin.
+    # Do NOT launch rtk_hciattach on the same UART.
 }
 
 function post_init()
