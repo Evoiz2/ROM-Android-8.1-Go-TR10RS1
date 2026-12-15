@@ -16,18 +16,21 @@ fi
 
 CC_BIN="${CC_BIN:-gcc-10}"
 command -v "$CC_BIN" >/dev/null 2>&1 || CC_BIN=gcc
-echo "[2/5] Configuring Android-x86 4.19 + TR10RS1 Go fragment (CC=$CC_BIN)..."
+echo "[2/5] Configuring Android-x86 4.19 x86_64 + TR10RS1 Go fragment (CC=$CC_BIN)..."
 pushd "$LINUX_DIR" >/dev/null
-make ARCH=x86 CC="$CC_BIN" HOSTCC="$CC_BIN" android-x86_defconfig
+make ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" android-x86_64_defconfig
 ./scripts/kconfig/merge_config.sh -m .config "$ROOT_DIR/kernel/tr10rs1_81go.fragment"
-make ARCH=x86 CC="$CC_BIN" HOSTCC="$CC_BIN" olddefconfig
+make ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" olddefconfig
 
-echo "[3/5] Building bzImage and modules (ARCH=x86 32-bit)..."
-make -j"$(nproc)" ARCH=x86 CC="$CC_BIN" HOSTCC="$CC_BIN" bzImage modules
+echo "=== Verifying critical built-in kernel options ==="
+grep -E "^CONFIG_(64BIT|IA32_EMULATION|EFI_STUB|FB_EFI|DRM_I915|PWM_LPSS|BACKLIGHT_PWM|SDCARD_FS|USB_DWC3|USB_CONFIGFS_F_FS|ZRAM|TOUCHSCREEN_GOODIX|ACPI_TABLE_UPGRADE|AXP288_FUEL_GAUGE)=" .config || true
+
+echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
+make -j"$(nproc)" ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" bzImage modules
 
 rm -rf "$OUT_DIR/modules"
 mkdir -p "$OUT_DIR/modules"
-make ARCH=x86 INSTALL_MOD_PATH="$OUT_DIR/modules" INSTALL_MOD_STRIP=1 modules_install
+make ARCH=x86_64 INSTALL_MOD_PATH="$OUT_DIR/modules" INSTALL_MOD_STRIP=1 modules_install
 rm -f "$OUT_DIR/modules/lib/modules/"*/build "$OUT_DIR/modules/lib/modules/"*/source
 cp arch/x86/boot/bzImage "$OUT_DIR/bzImage"
 popd >/dev/null
@@ -44,5 +47,6 @@ pushd "$ACPI_STAGE" >/dev/null
 find kernel | sort | cpio -o -H newc > "$OUT_DIR/acpi_override.cpio"
 popd >/dev/null
 
+file "$OUT_DIR/bzImage"
 ls -lh "$OUT_DIR/bzImage" "$OUT_DIR/goodix_gt9271.aml" "$OUT_DIR/acpi_override.cpio"
 echo "KERNEL_BUILD_OK"

@@ -52,9 +52,12 @@ ro.hwui.gradient_cache_size=0.5
 ro.hwui.text_small_cache_width=1024
 ro.hwui.text_small_cache_height=512
 
-# --- WebView, Logs & Depuración ---
+# --- WebView, Logs & Depuración (ADB abierto sin RSA para depuración de hardware) ---
 persist.sys.webview.vmsize=160000000
 persist.logd.size=65536
 profiler.force_disable_err_rpt=1
 profiler.force_disable_ulog=1
-ro.adb.secure=1
+ro.secure=0
+ro.adb.secure=0
+ro.debuggable=1
+persist.sys.usb.config=mtp,adb

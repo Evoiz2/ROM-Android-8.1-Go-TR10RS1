@@ -170,6 +170,39 @@ sudo chmod 0640 ./fstab.TR10RS1_1
 sudo cp "$ROOT_DIR/system_mods/init.tr10rs1_go.rc" ./init.tr10rs1_go.rc
 sudo chmod 0750 ./init.tr10rs1_go.rc
 
+# Patch ramdisk default.prop so ro.adb.secure=0 / ro.secure=0 / mtp,adb are active at early boot
+if sudo test -f ./default.prop; then
+  sudo python3 - ./default.prop <<'PY'
+import sys
+p = sys.argv[1]
+overrides = {
+    "ro.secure": "0",
+    "ro.adb.secure": "0",
+    "ro.debuggable": "1",
+    "persist.sys.usb.config": "mtp,adb",
+    "sys.usb.config": "mtp,adb",
+}
+seen = set()
+out = []
+with open(p, "r", encoding="utf-8", errors="replace") as f:
+    for line in f:
+        s = line.rstrip("\n")
+        if s and not s.startswith("#") and "=" in s:
+            k, _ = s.split("=", 1)
+            if k in overrides:
+                out.append(f"{k}={overrides[k]}")
+                seen.add(k)
+                continue
+        out.append(s)
+for k, v in overrides.items():
+    if k not in seen:
+        out.append(f"{k}={v}")
+with open(p, "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join(out) + "\n")
+PY
+  sudo chmod 0644 ./default.prop
+fi
+
 BASE_INIT_RC=""
 for cand in init.android_x86.rc init.x86.rc; do
   if sudo test -f "$cand"; then
@@ -205,7 +238,7 @@ mkbootimg \
   --ramdisk_offset 0x01000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "loglevel=4 androidboot.bootmedia=sdcard androidboot.hardware=TR10RS1_1 androidboot.selinux=disabled selinux=0 watchdog.watchdog_thresh=60 androidboot.spid=xxxx:xxxx:xxxx:xxxx:xxxx:xxxx androidboot.serialno=01234567890123456789 oops=panic panic=40 vmalloc=172M slub_max_order=2 vga=current i915.modeset=1 drm.vblankoffdelay=1 acpi_backlight=vendor" \
+  --cmdline "loglevel=4 androidboot.bootmedia=sdcard androidboot.hardware=TR10RS1_1 androidboot.selinux=disabled selinux=0 watchdog.watchdog_thresh=60 androidboot.spid=xxxx:xxxx:xxxx:xxxx:xxxx:xxxx androidboot.serialno=01234567890123456789 oops=panic panic=40 vga=current i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"
