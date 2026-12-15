@@ -1,7 +1,8 @@
 # Android 8.1 Go fstab para Canaima TR10RS1 (Kernel 4.19 LTS + ZRAM LZ4)
-# /system (mmcblk0p15) y /data (mmcblk0p16) los monta el initrd de android-x86 (ROOT= / DATA= en cmdline).
-# NO montar mmcblk0p12 en /config: Android 8.1 usa /config como configfs (sdcardfs + USB ADB).
-/dev/block/mmcblk0p13	/cache		ext4	nosuid,nodev,noatime,nodiratime,barrier=1,data=ordered	wait
+# En kernel 4.19 Bay Trail, la eMMC interna (80860F14:00) aparece como mmcblk2 (mmc0=SD, mmc1=SDIO Wi-Fi).
+# /system (mmcblk2p15) y /data (mmcblk2p16) los monta el initrd de android-x86 (ROOT= / DATA= en cmdline).
+# NO montar mmcblk2p12 en /config: Android 8.1 usa /config como configfs (sdcardfs + USB ADB).
+none			/cache		tmpfs	nosuid,nodev,noatime,size=64m	defaults
 
 /dev/block/zram0	none		swap	defaults								zramsize=536870912,max_comp_streams=4
 

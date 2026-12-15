@@ -190,8 +190,8 @@ overrides = {
     "ro.secure": "0",
     "ro.adb.secure": "0",
     "ro.debuggable": "1",
-    "persist.sys.usb.config": "mtp,adb",
-    "sys.usb.config": "mtp,adb",
+    "persist.sys.usb.config": "adb",
+    "sys.usb.config": "adb",
 }
 seen = set()
 out = []
@@ -267,7 +267,7 @@ mkbootimg \
   --ramdisk_offset 0x01000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr intel_idle.max_cstate=1 console=tty0 loglevel=7 ignore_loglevel security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk0p15 DATA=mmcblk0p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr intel_idle.max_cstate=1 console=tty0 loglevel=7 ignore_loglevel security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"

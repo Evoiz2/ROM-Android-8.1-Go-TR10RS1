@@ -30,9 +30,9 @@ on boot
     write /proc/sys/vm/dirty_background_ratio 3
     write /proc/sys/vm/dirty_ratio 10
 
-    # eMMC menor latencia
-    write /sys/block/mmcblk0/queue/read_ahead_kb 128
-    write /sys/block/mmcblk0/queue/iostats 0
+    # eMMC menor latencia (mmcblk2 en kernel 4.19 Bay Trail)
+    write /sys/block/mmcblk2/queue/read_ahead_kb 128
+    write /sys/block/mmcblk2/queue/iostats 0
 
     # Techo térmico sostenido CPU (evita caída brusca en 90C)
     write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 1577000
@@ -54,7 +54,7 @@ on boot
     mkdir /dev/usb-ffs 0770 shell shell
     mkdir /dev/usb-ffs/adb 0770 shell shell
     mount functionfs adb /dev/usb-ffs/adb uid=2000,gid=2000
-    exec - root root -- /system/bin/sh -c "udc=$(ls /sys/class/udc 2>/dev/null | head -n 1); [ -n \"$udc\" ] && setprop sys.usb.controller $udc"
+    exec u:r:init:s0 -- /system/bin/sh -c "udc=$(ls /sys/class/udc 2>/dev/null | head -n 1); [ -n \"$udc\" ] && setprop sys.usb.controller $udc"
     setprop sys.usb.configfs 1
     setprop persist.sys.usb.config adb
     setprop sys.usb.config adb
@@ -62,4 +62,4 @@ on boot
 
 on property:sys.boot_completed=1
     # Ajustes únicos al primer arranque (sin SetupWizard, animaciones rápidas, WebView single-process, ADB)
-    exec - root root -- /system/bin/sh -c "if [ \"$(settings get global tr10rs1_go_init)\" != \"1\" ]; then settings put global device_provisioned 1; settings put secure user_setup_complete 1; settings put global adb_enabled 1; settings put global development_settings_enabled 1; settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.35; settings put global webview_multiprocess 0; settings put secure screensaver_enabled 0; settings put global wifi_networks_available_notification_on 0; settings put system screen_off_timeout 30000; settings put global tr10rs1_go_init 1; fi"
+    exec u:r:init:s0 -- /system/bin/sh -c "if [ \"$(settings get global tr10rs1_go_init)\" != \"1\" ]; then settings put global device_provisioned 1; settings put secure user_setup_complete 1; settings put global adb_enabled 1; settings put global development_settings_enabled 1; settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.35; settings put global webview_multiprocess 0; settings put secure screensaver_enabled 0; settings put global wifi_networks_available_notification_on 0; settings put system screen_off_timeout 30000; settings put global tr10rs1_go_init 1; fi"

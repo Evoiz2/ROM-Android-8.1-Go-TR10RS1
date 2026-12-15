@@ -1,17 +1,16 @@
 # Carpetas de apps del sistema (bajo /system/app o /system/priv-app) a eliminar
-# Nota: Se conserva GooglePackageInstaller (original-package=com.android.packageinstaller)
-#       porque gestiona instalaciones APK y permisos en tiempo de ejecución sin usar GMS.
+# Nota: Se conservan GooglePackageInstaller (com.android.packageinstaller),
+#       GoogleExtServices (android.ext.services) y GoogleExtShared (android.ext.shared),
+#       porque son librerías obligatorias del framework de Android 8.1 Oreo sin GMS.
 
 # --- Google Apps & Servicios GMS (para compilación 100% sin GApps) ---
 Chrome
 WebViewGoogle
 GoogleCalendarSyncAdapter
 GoogleContactsSyncAdapter
-GoogleExtShared
 GooglePrintRecommendationService
 GmsCore
 GoogleBackupTransport
-GoogleExtServices
 GoogleFeedback
 GoogleLoginService
 GoogleOneTimeInitializer

@@ -61,6 +61,30 @@ new_info = (
 if old_warn in s2:
     open(p2, "w", encoding="utf-8", newline="\n").write(s2.replace(old_warn, new_info, 1))
     print("Patched drivers/pinctrl/intel/pinctrl-baytrail.c WARN -> dev_info_once")
+
+# Allow TR10RS1 Goodix GT9271 INT (SUS GPIO 3 / INT33FC:02 pin 3) in GPIO IRQ domain
+# by clearing BIOS-left BYT_DIRECT_IRQ_EN before byt_gpio_irq_init_hw() excludes it.
+s2 = open(p2, "r", encoding="utf-8").read()
+old_irq_excl = (
+    "\t\tvalue = readl(reg);\n"
+    "\t\tif (value & BYT_DIRECT_IRQ_EN) {\n"
+    "\t\t\tclear_bit(i, gc->irq.valid_mask);"
+)
+new_irq_excl = (
+    "\t\tvalue = readl(reg);\n"
+    "\t\tif (!strcmp(vg->soc_data->uid, BYT_SUS_ACPI_UID) && i == 3 &&\n"
+    "\t\t    (value & BYT_DIRECT_IRQ_EN)) {\n"
+    "\t\t\tvalue &= ~BYT_DIRECT_IRQ_EN;\n"
+    "\t\t\twritel(value, reg);\n"
+    "\t\t\tdev_info(dev, \"TR10RS1: cleared direct_irq_en on SUS GPIO 3 (Goodix INT)\\n\");\n"
+    "\t\t}\n"
+    "\t\tif (value & BYT_DIRECT_IRQ_EN) {\n"
+    "\t\t\tclear_bit(i, gc->irq.valid_mask);"
+)
+if "TR10RS1: cleared direct_irq_en on SUS GPIO 3" not in s2:
+    assert old_irq_excl in s2, "pinctrl-baytrail.c irq valid_mask needle not found"
+    open(p2, "w", encoding="utf-8", newline="\n").write(s2.replace(old_irq_excl, new_irq_excl, 1))
+    print("Patched drivers/pinctrl/intel/pinctrl-baytrail.c for TR10RS1 Goodix SUS GPIO 3 IRQ")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
