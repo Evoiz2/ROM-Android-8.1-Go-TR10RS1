@@ -8,7 +8,7 @@ OVERLAY_OUT="${OVERLAY_OUT:-$ROOT_DIR/out/overlay_out}"
 RELEASE_DIR="$ROOT_DIR/out/ROM_ANDROID_8.1_GO_TR10RS1"
 ISO_URL="${ISO_URL:-https://sourceforge.net/projects/android-x86/files/Release%208.1/android-x86-8.1-r6.iso/download}"
 BASE_ZIP_URL="${BASE_ZIP_URL:-https://github.com/PotatoCharge/ROM-Android-6.0-TR10RS1/releases/download/v1.1/ROM.ANDROID.6.0.TR10RS1.zip}"
-BROMITE_URL="${BROMITE_URL:-https://github.com/bromite/bromite/releases/download/108.0.5359.156/x86_SystemWebView.apk}"
+WEBVIEW_URL="${WEBVIEW_URL:-https://github.com/JonaNorman/WebViewPackage/releases/download/google/122.0.6261.64_min26_x86.apk}"
 FDROID_URL="${FDROID_URL:-https://f-droid.org/F-Droid.apk}"
 AURORA_URL="${AURORA_URL:-https://f-droid.org/repo/com.aurora.store_76.apk}"
 
@@ -29,8 +29,8 @@ fi
 if [ ! -s "$DL_DIR/base60.zip" ]; then
   curl -fL --retry 3 -o "$DL_DIR/base60.zip" "$BASE_ZIP_URL"
 fi
-if [ ! -s "$DL_DIR/x86_SystemWebView.apk" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/x86_SystemWebView.apk" "$BROMITE_URL"
+if [ ! -s "$DL_DIR/GoogleWebView_x86.apk" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/GoogleWebView_x86.apk" "$WEBVIEW_URL"
 fi
 if [ ! -s "$DL_DIR/FDroid.apk" ]; then
   curl -fL --retry 3 -o "$DL_DIR/FDroid.apk" "$FDROID_URL"
@@ -81,9 +81,9 @@ for g in GmsCore Phonesky GoogleServicesFramework GoogleLoginService SetupWizard
   fi
 done
 
-# Install Bromite SystemWebView (x86), F-Droid, and Aurora Store
+# Install official Google Android System WebView (x86, Android 8.0+), F-Droid, and Aurora Store
 sudo mkdir -p "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore"
-sudo cp "$DL_DIR/x86_SystemWebView.apk" "$SYS_PREFIX/app/webview/webview.apk"
+sudo cp "$DL_DIR/GoogleWebView_x86.apk" "$SYS_PREFIX/app/webview/webview.apk"
 sudo cp "$DL_DIR/FDroid.apk" "$SYS_PREFIX/app/FDroid/FDroid.apk"
 sudo cp "$DL_DIR/AuroraStore.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk"
 sudo chmod 0755 "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore"
