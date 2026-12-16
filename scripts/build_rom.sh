@@ -357,6 +357,7 @@ sudo chmod 0644 "$SYS_PREFIX/lib/libhoudini.so"
 sudo chmod 0755 "$SYS_PREFIX/bin/houdini" "$HOUDINI_BIN"
 sudo find "$SYS_PREFIX/lib/arm" -type d -exec chmod 0755 {} +
 sudo find "$SYS_PREFIX/lib/arm" -name '*.so*' -exec chmod 0644 {} +
+sudo chown -R root:root "$SYS_PREFIX/lib/arm" "$SYS_PREFIX/lib/libhoudini.so" "$SYS_PREFIX/bin/houdini"
 ls -lh "$SYS_PREFIX/lib/libhoudini.so" "$SYS_PREFIX/bin/houdini" "$SYS_PREFIX/lib/arm/cpuinfo"
 rm -rf "$WORK_DIR/houdini.sfs" "$WORK_DIR/houdini_unpacked"
 
@@ -403,9 +404,10 @@ for blk in blocks:
     existing_pems.add(norm)
     added += 1
 
-assert os.path.isfile(os.path.join(cacerts_dir, "4042bcee.0")), "ISRG Root X1 (4042bcee.0) missing!"
+assert os.path.isfile(os.path.join(cacerts_dir, "6187b673.0")), "ISRG Root X1 (6187b673.0) missing!"
+assert added >= 20, f"Expected >=20 new modern Root CAs added, got {added}"
 total = len(glob.glob(os.path.join(cacerts_dir, "*.[0-9]*")))
-print(f"Updated system CA store: added {added} modern Root CAs (total={total}, ISRG Root X1 verified)")
+print(f"Updated system CA store: added {added} modern Root CAs (total={total}, ISRG Root X1 6187b673.0 verified)")
 PY
 rm -f "$WORK_DIR/cacert.pem"
 
