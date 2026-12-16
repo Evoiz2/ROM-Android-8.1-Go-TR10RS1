@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<config>
+    <allow-in-power-save package="com.google.android.gms" />
+    <allow-in-power-save package="com.google.android.gsf" />
+    <allow-in-power-save package="com.android.vending" />
+    <allow-in-data-usage-save package="com.google.android.gms" />
+    <allow-in-data-usage-save package="com.google.android.gsf" />
+</config>

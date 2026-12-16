@@ -33,7 +33,7 @@ jobs:
       - name: Install ROM & Kernel build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison flex libssl-dev libelf-dev zlib1g-dev acpica-tools cpio lzop build-essential gcc-10-multilib p7zip-full squashfs-tools e2fsprogs mkbootimg zip unzip curl python3
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev zlib1g-dev openjdk-17-jre-headless acpica-tools cpio lzop build-essential gcc-10-multilib p7zip-full squashfs-tools e2fsprogs mkbootimg zip unzip curl python3
 
       - name: Download prebuilt kernel artifact (if run_id provided)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '' }}

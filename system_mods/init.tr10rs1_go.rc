@@ -13,10 +13,15 @@ service charger /charger
     seclabel u:r:healthd:s0
 
 on charger
+    # Desvincular táctil Goodix durante carga apagada para que tocar el cristal no despierte la pantalla
+    write /sys/bus/i2c/drivers/Goodix-TS/unbind i2c-GDIX1001:00
     chown system system /sys/class/backlight/intel_backlight/brightness
     chmod 0664 /sys/class/backlight/intel_backlight/brightness
     start watchdogd
     class_start charger
+
+on property:sys.boot_from_charger_mode=1
+    write /sys/bus/i2c/drivers/Goodix-TS/bind i2c-GDIX1001:00
 
 service tr10rs1_postboot /system/bin/sh /sbin/tr10rs1_postboot.sh
     class main

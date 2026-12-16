@@ -11,6 +11,11 @@ BASE_ZIP_URL="${BASE_ZIP_URL:-https://github.com/PotatoCharge/ROM-Android-6.0-TR
 WEBVIEW_URL="${WEBVIEW_URL:-https://github.com/JonaNorman/WebViewPackage/releases/download/google/122.0.6261.64_min26_x86.apk}"
 FDROID_URL="${FDROID_URL:-https://f-droid.org/F-Droid.apk}"
 AURORA_URL="${AURORA_URL:-https://f-droid.org/repo/com.aurora.store_76.apk}"
+VIA_URL="${VIA_URL:-https://res.viayoo.com/v1/via-release.apk}"
+NEWPIPE_URL="${NEWPIPE_URL:-https://github.com/TeamNewPipe/NewPipe/releases/download/v0.29.3/NewPipe_v0.29.3.apk}"
+MICROG_GMS_URL="${MICROG_GMS_URL:-https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.google.android.gms-252432036.apk}"
+MICROG_COMPANION_URL="${MICROG_COMPANION_URL:-https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.android.vending-84022636.apk}"
+MICROG_GSF_URL="${MICROG_GSF_URL:-https://github.com/microg/GsfProxy/releases/download/v0.1.0/GsfProxy.apk}"
 
 rm -rf "$WORK_DIR" "$RELEASE_DIR"
 mkdir -p "$WORK_DIR/iso" "$WORK_DIR/mnt_sys" "$WORK_DIR/ramdisk" "$RELEASE_DIR"
@@ -37,6 +42,21 @@ if [ ! -s "$DL_DIR/FDroid.apk" ]; then
 fi
 if [ ! -s "$DL_DIR/AuroraStore.apk" ]; then
   curl -fL --retry 3 -o "$DL_DIR/AuroraStore.apk" "$AURORA_URL"
+fi
+if [ ! -s "$DL_DIR/ViaBrowser.apk" ]; then
+  curl -fL --retry 3 -A "Mozilla/5.0" -o "$DL_DIR/ViaBrowser.apk" "$VIA_URL"
+fi
+if [ ! -s "$DL_DIR/NewPipe.apk" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/NewPipe.apk" "$NEWPIPE_URL"
+fi
+if [ ! -s "$DL_DIR/GmsCore.apk" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/GmsCore.apk" "$MICROG_GMS_URL"
+fi
+if [ ! -s "$DL_DIR/Phonesky.apk" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/Phonesky.apk" "$MICROG_COMPANION_URL"
+fi
+if [ ! -s "$DL_DIR/GsfProxy.apk" ]; then
+  curl -fL --retry 3 -o "$DL_DIR/GsfProxy.apk" "$MICROG_GSF_URL"
 fi
 
 echo "[3/7] Extracting Android-x86 8.1-r6 system.img & ramdisk.img..."
@@ -81,13 +101,28 @@ for g in GmsCore Phonesky GoogleServicesFramework GoogleLoginService SetupWizard
   fi
 done
 
-# Install official Google Android System WebView (x86, Android 8.0+), F-Droid, and Aurora Store
-sudo mkdir -p "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore"
+# Install official Google Android System WebView (x86, Android 8.0+), F-Droid, Aurora Store, Via Browser, NewPipe & microG (3 modules)
+sudo mkdir -p "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore" \
+              "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" \
+              "$SYS_PREFIX/priv-app/GmsCore" "$SYS_PREFIX/priv-app/Phonesky" "$SYS_PREFIX/priv-app/GsfProxy" \
+              "$SYS_PREFIX/etc/permissions" "$SYS_PREFIX/etc/sysconfig"
 sudo cp "$DL_DIR/GoogleWebView_x86.apk" "$SYS_PREFIX/app/webview/webview.apk"
 sudo cp "$DL_DIR/FDroid.apk" "$SYS_PREFIX/app/FDroid/FDroid.apk"
 sudo cp "$DL_DIR/AuroraStore.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk"
-sudo chmod 0755 "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore"
-sudo chmod 0644 "$SYS_PREFIX/app/webview/webview.apk" "$SYS_PREFIX/app/FDroid/FDroid.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk"
+sudo cp "$DL_DIR/ViaBrowser.apk" "$SYS_PREFIX/app/ViaBrowser/ViaBrowser.apk"
+sudo cp "$DL_DIR/NewPipe.apk" "$SYS_PREFIX/app/NewPipe/NewPipe.apk"
+sudo cp "$DL_DIR/GmsCore.apk" "$SYS_PREFIX/priv-app/GmsCore/GmsCore.apk"
+sudo cp "$DL_DIR/Phonesky.apk" "$SYS_PREFIX/priv-app/Phonesky/Phonesky.apk"
+sudo cp "$DL_DIR/GsfProxy.apk" "$SYS_PREFIX/priv-app/GsfProxy/GsfProxy.apk"
+sudo cp "$ROOT_DIR/system_mods/etc/permissions/privapp-permissions-microg.xml" "$SYS_PREFIX/etc/permissions/privapp-permissions-microg.xml"
+sudo cp "$ROOT_DIR/system_mods/etc/sysconfig/microg.xml" "$SYS_PREFIX/etc/sysconfig/microg.xml"
+sudo chmod 0755 "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore" \
+                "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" \
+                "$SYS_PREFIX/priv-app/GmsCore" "$SYS_PREFIX/priv-app/Phonesky" "$SYS_PREFIX/priv-app/GsfProxy"
+sudo chmod 0644 "$SYS_PREFIX/app/webview/webview.apk" "$SYS_PREFIX/app/FDroid/FDroid.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk" \
+                "$SYS_PREFIX/app/ViaBrowser/ViaBrowser.apk" "$SYS_PREFIX/app/NewPipe/NewPipe.apk" \
+                "$SYS_PREFIX/priv-app/GmsCore/GmsCore.apk" "$SYS_PREFIX/priv-app/Phonesky/Phonesky.apk" "$SYS_PREFIX/priv-app/GsfProxy/GsfProxy.apk" \
+                "$SYS_PREFIX/etc/permissions/privapp-permissions-microg.xml" "$SYS_PREFIX/etc/sysconfig/microg.xml"
 
 # Merge build.prop cleanly (override existing keys, append new ones)
 sudo python3 - "$SYS_PREFIX/build.prop" "$ROOT_DIR/system_mods/build_go_append.prop" "$WORK_DIR/build.prop.new" <<'PY'
@@ -152,6 +187,8 @@ for fw_dir in "$SYS_PREFIX/lib/firmware/rtl_bt" "$SYS_PREFIX/etc/firmware/rtl_bt
 done
 # Remove powerbtnd binary so Android Power Button (duplicate KEY_POWER on LNXPWRBN) never spawns
 sudo rm -f "$SYS_PREFIX/bin/powerbtnd" "$SYS_PREFIX/vendor/bin/powerbtnd" "$SYS_PREFIX/etc/init/powerbtnd.rc" "$SYS_PREFIX/vendor/etc/init/powerbtnd.rc"
+# Remove android-x86 freeform/floating-window feature permission so Recents stays clean
+sudo rm -f "$SYS_PREFIX/etc/permissions/android.software.freeform_window_management.xml"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/etc/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/vendor/firmware/goodix_9271_cfg.bin"
@@ -159,15 +196,15 @@ sudo chmod 0644 "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/etc/
 sudo cp "$ROOT_DIR/system_mods/usr/idc/"*.idc "$SYS_PREFIX/usr/idc/"
 sudo chmod 0644 "$SYS_PREFIX/usr/idc/"*.idc
 
-# Patch Android 8.1 DisplayManagerService.requestGlobalDisplayStateInternal in services.jar:
-# android-x86 8.1-r6 shipped a hack (6832 0007: if-eq v2, v6, +7) that skips applyGlobalDisplayStateLocked()
-# when state == Display.STATE_OFF (1), leaving the backlight/panel frozen ON when pressing Power!
-# Unquicken services.vdex via vdexExtractor (services.vdex has quickened opcodes that ART rejects in a raw DEX),
-# NOP those 4 bytes, recompute DEX SHA-1 + Adler32, repack into services.jar, and remove stale oat/x86/services.*.
-echo "Unquickening services.vdex with vdexExtractor and patching DisplayManagerService STATE_OFF..."
-rm -rf "$WORK_DIR/vdexExtractor" "$WORK_DIR/vdex_out"
+# Patch services.jar:
+# 1) Unquicken services.vdex via vdexExtractor into a standard DEX
+# 2) NOP DisplayManagerService.requestGlobalDisplayStateInternal STATE_OFF skip (6832 0007 -> 0000 0000)
+# 3) Apply native microG Signature Spoofing (Lanchon/haystack sigspoof-hook-7.0-9.0 + sigspoof-core via DexPatcher)
+# 4) Repack all classes*.dex into services.jar and remove stale oat/x86/services.{odex,vdex,art}
+echo "Unquickening services.vdex with vdexExtractor, patching DisplayManagerService STATE_OFF & microG sigspoof..."
+rm -rf "$WORK_DIR/vdexExtractor" "$WORK_DIR/vdex_out" "$WORK_DIR/haystack" "$WORK_DIR/services_dex_out"
 git clone --depth=1 https://github.com/anestisb/vdexExtractor.git "$WORK_DIR/vdexExtractor"
-mkdir -p "$WORK_DIR/vdexExtractor/bin" "$WORK_DIR/vdex_out"
+mkdir -p "$WORK_DIR/vdexExtractor/bin" "$WORK_DIR/vdex_out" "$WORK_DIR/services_dex_out"
 sed -i 's/-Werror//g' "$WORK_DIR/vdexExtractor/src/Makefile"
 make -C "$WORK_DIR/vdexExtractor/src"
 "$WORK_DIR/vdexExtractor/bin/vdexExtractor" \
@@ -176,10 +213,10 @@ make -C "$WORK_DIR/vdexExtractor/src"
   --ignore-crc-error -f
 ls -lh "$WORK_DIR/vdex_out/"
 
-sudo python3 - "$WORK_DIR/vdex_out/services_classes.dex" "$SYS_PREFIX/framework/oat/x86/services.vdex" "$SYS_PREFIX/framework/services.jar" <<'PY'
-import hashlib, os, struct, sys, zipfile, zlib
+python3 - "$WORK_DIR/vdex_out/services_classes.dex" <<'PY'
+import hashlib, os, struct, sys, zlib
 
-dex_path, vdex_path, jar_path = sys.argv[1:4]
+dex_path = sys.argv[1]
 assert os.path.isfile(dex_path), f"Unquickened DEX not found: {dex_path}"
 dex = bytearray(open(dex_path, "rb").read())
 assert dex[:4] == b"dex\n", f"Invalid DEX magic in {dex_path}"
@@ -191,17 +228,46 @@ assert cnt == 1, f"Expected 1 DisplayManagerService STATE_OFF skip match, found 
 pos = dex.index(needle)
 dex[pos : pos + len(needle)] = repl
 
-# Recompute DEX SHA-1 signature (bytes 32..end) and Adler32 checksum (bytes 12..end)
 dex[12:32] = hashlib.sha1(dex[32:]).digest()
 dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+open(dex_path, "wb").write(dex)
+print(f"Patched DisplayManagerService STATE_OFF in services_classes.dex (offset {hex(pos)}, size {len(dex)})")
+PY
+
+git clone --depth=1 https://github.com/Lanchon/haystack.git "$WORK_DIR/haystack"
+java -jar "$WORK_DIR/haystack/tools/dexpatcher/dexpatcher-1.6.2.jar" \
+  --api-level 27 --multi-dex --verbose \
+  --output "$WORK_DIR/services_dex_out" \
+  "$WORK_DIR/vdex_out/services_classes.dex" \
+  "$WORK_DIR/haystack/patches/sigspoof-hook-7.0-9.0/services.jar.dex" \
+  "$WORK_DIR/haystack/patches/sigspoof-core/services.jar.dex"
+ls -lh "$WORK_DIR/services_dex_out/"
+
+sudo python3 - "$WORK_DIR/services_dex_out" "$SYS_PREFIX/framework/oat/x86/services.vdex" "$SYS_PREFIX/framework/services.jar" <<'PY'
+import glob, os, struct, sys, zipfile
+
+dex_dir, vdex_path, jar_path = sys.argv[1:4]
+dex_files = sorted(glob.glob(os.path.join(dex_dir, "classes*.dex")))
+assert dex_files, f"No classes*.dex produced in {dex_dir}"
+
+needle = struct.pack("<6H", 0x7859, 0x2f11, 0x7959, 0x2f10, 0x6832, 0x0007)
+found_hook = False
+for df in dex_files:
+    raw = open(df, "rb").read()
+    assert raw[:4] == b"dex\n", f"Invalid DEX output: {df}"
+    assert raw.count(needle) == 0, f"STATE_OFF skip unexpectedly reappeared in {df}"
+    if b"GeneratePackageInfoHook" in raw and b"FAKE_PACKAGE_SIGNATURE" in raw:
+        found_hook = True
+assert found_hook, "microG GeneratePackageInfoHook / FAKE_PACKAGE_SIGNATURE not found in patched services.jar DEX!"
 
 tmp_jar = jar_path + ".new"
 with zipfile.ZipFile(jar_path, "r") as zin, zipfile.ZipFile(tmp_jar, "w", compression=zipfile.ZIP_DEFLATED) as zout:
     for item in zin.infolist():
-        if item.filename == "classes.dex":
+        if item.filename.startswith("classes") and item.filename.endswith(".dex"):
             continue
         zout.writestr(item, zin.read(item.filename))
-    zout.writestr("classes.dex", bytes(dex))
+    for df in dex_files:
+        zout.writestr(os.path.basename(df), open(df, "rb").read())
 
 os.replace(tmp_jar, jar_path)
 os.chmod(jar_path, 0o644)
@@ -212,9 +278,9 @@ for stale in (
 ):
     if os.path.exists(stale):
         os.remove(stale)
-print(f"Patched unquickened services.jar (DEX offset {hex(pos)}, size {len(dex)}) for true STATE_OFF screen-off")
+print(f"Repacked services.jar with {[os.path.basename(f) for f in dex_files]} (STATE_OFF + microG sigspoof verified)")
 PY
-rm -rf "$WORK_DIR/vdexExtractor" "$WORK_DIR/vdex_out"
+rm -rf "$WORK_DIR/vdexExtractor" "$WORK_DIR/vdex_out" "$WORK_DIR/haystack" "$WORK_DIR/services_dex_out"
 
 sudo rm -rf "$KERNEL_OUT/modules/lib/modules/"*/build "$KERNEL_OUT/modules/lib/modules/"*/source
 find "$KERNEL_OUT/modules/lib/modules" -name "*.ko" -exec strip --strip-unneeded {} + 2>/dev/null || true

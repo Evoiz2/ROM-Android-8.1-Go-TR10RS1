@@ -13,6 +13,7 @@ while [ $i -lt 60 ]; do
         settings put secure user_setup_complete 1
         settings put global adb_enabled 1
         settings put global development_settings_enabled 1
+        settings put global enable_freeform_support 0
         if [ "$(settings get global tr10rs1_go_init)" != "2" ]; then
             # Escalas > 0 evitan el bug de Recents vacío en Android 8.1 Go manteniendo transiciones rápidas
             settings put global window_animation_scale 0.25

@@ -13,6 +13,10 @@
     <bool name="config_enableAutoPowerModes">true</bool>
     <bool name="config_allowAllRotations">true</bool>
 
+    <!-- Desactivar ventanas flotantes (freeform) y multi-ventana (ahorra RAM y limpia Recents) -->
+    <bool name="config_freeformWindowManagement">false</bool>
+    <bool name="config_supportsMultiWindow">false</bool>
+
     <!-- Miniaturas de Recents en baja resolución (0.35 ahorra RAM y evita tarjetas en blanco) -->
     <item name="config_highResTaskSnapshotScale" format="float" type="dimen">0.35</item>
 </resources>

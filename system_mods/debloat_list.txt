@@ -38,7 +38,18 @@ Stk
 AnalyticsService
 HardwareCollector
 
-# --- Bloatware gráfico, escritorio y servicios pesados en 1 GB RAM ---
+# --- Bloatware gráfico, escritorio, navegador AOSP, cámara sin HAL y utilidades innecesarias ---
+Browser
+Browser2
+Jelly
+WebViewShell
+Terminal
+Term
+AndroidTerm
+TSCalibration2
+TSCalibration
+Camera2
+Camera
 Taskbar
 LiveWallpapers
 LiveWallpapersPicker
