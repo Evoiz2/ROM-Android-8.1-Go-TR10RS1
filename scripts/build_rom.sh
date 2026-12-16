@@ -159,6 +159,63 @@ sudo chmod 0644 "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/etc/
 sudo cp "$ROOT_DIR/system_mods/usr/idc/"*.idc "$SYS_PREFIX/usr/idc/"
 sudo chmod 0644 "$SYS_PREFIX/usr/idc/"*.idc
 
+# Patch Android 8.1 DisplayManagerService.requestGlobalDisplayStateInternal in services.jar:
+# android-x86 8.1-r6 shipped a hack (6832 0007: if-eq v2, v6, +7) that skips applyGlobalDisplayStateLocked()
+# when state == Display.STATE_OFF (1), leaving the backlight/panel frozen ON when pressing Power!
+# Unquicken services.vdex via vdexExtractor (services.vdex has quickened opcodes that ART rejects in a raw DEX),
+# NOP those 4 bytes, recompute DEX SHA-1 + Adler32, repack into services.jar, and remove stale oat/x86/services.*.
+echo "Unquickening services.vdex with vdexExtractor and patching DisplayManagerService STATE_OFF..."
+rm -rf "$WORK_DIR/vdexExtractor" "$WORK_DIR/vdex_out"
+git clone --depth=1 https://github.com/anestisb/vdexExtractor.git "$WORK_DIR/vdexExtractor"
+mkdir -p "$WORK_DIR/vdexExtractor/bin" "$WORK_DIR/vdex_out"
+sed -i 's/-Werror//g' "$WORK_DIR/vdexExtractor/src/Makefile"
+make -C "$WORK_DIR/vdexExtractor/src"
+"$WORK_DIR/vdexExtractor/bin/vdexExtractor" \
+  -i "$SYS_PREFIX/framework/oat/x86/services.vdex" \
+  -o "$WORK_DIR/vdex_out" \
+  --ignore-crc-error -f
+ls -lh "$WORK_DIR/vdex_out/"
+
+sudo python3 - "$WORK_DIR/vdex_out/services_classes.dex" "$SYS_PREFIX/framework/oat/x86/services.vdex" "$SYS_PREFIX/framework/services.jar" <<'PY'
+import hashlib, os, struct, sys, zipfile, zlib
+
+dex_path, vdex_path, jar_path = sys.argv[1:4]
+assert os.path.isfile(dex_path), f"Unquickened DEX not found: {dex_path}"
+dex = bytearray(open(dex_path, "rb").read())
+assert dex[:4] == b"dex\n", f"Invalid DEX magic in {dex_path}"
+
+needle = struct.pack("<6H", 0x7859, 0x2f11, 0x7959, 0x2f10, 0x6832, 0x0007)
+repl   = struct.pack("<6H", 0x7859, 0x2f11, 0x7959, 0x2f10, 0x0000, 0x0000)
+cnt = dex.count(needle)
+assert cnt == 1, f"Expected 1 DisplayManagerService STATE_OFF skip match, found {cnt}"
+pos = dex.index(needle)
+dex[pos : pos + len(needle)] = repl
+
+# Recompute DEX SHA-1 signature (bytes 32..end) and Adler32 checksum (bytes 12..end)
+dex[12:32] = hashlib.sha1(dex[32:]).digest()
+dex[8:12] = struct.pack("<I", zlib.adler32(dex[12:]) & 0xFFFFFFFF)
+
+tmp_jar = jar_path + ".new"
+with zipfile.ZipFile(jar_path, "r") as zin, zipfile.ZipFile(tmp_jar, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+    for item in zin.infolist():
+        if item.filename == "classes.dex":
+            continue
+        zout.writestr(item, zin.read(item.filename))
+    zout.writestr("classes.dex", bytes(dex))
+
+os.replace(tmp_jar, jar_path)
+os.chmod(jar_path, 0o644)
+for stale in (
+    vdex_path,
+    vdex_path.replace(".vdex", ".odex"),
+    vdex_path.replace(".vdex", ".art"),
+):
+    if os.path.exists(stale):
+        os.remove(stale)
+print(f"Patched unquickened services.jar (DEX offset {hex(pos)}, size {len(dex)}) for true STATE_OFF screen-off")
+PY
+rm -rf "$WORK_DIR/vdexExtractor" "$WORK_DIR/vdex_out"
+
 sudo rm -rf "$KERNEL_OUT/modules/lib/modules/"*/build "$KERNEL_OUT/modules/lib/modules/"*/source
 find "$KERNEL_OUT/modules/lib/modules" -name "*.ko" -exec strip --strip-unneeded {} + 2>/dev/null || true
 sudo rm -rf "$SYS_PREFIX/lib/modules/"4.19*
@@ -225,6 +282,38 @@ with open(p, "w", encoding="utf-8", newline="\n") as f:
     f.write("\n".join(out) + "\n")
 PY
   sudo chmod 0644 ./default.prop
+fi
+
+# Patch ramdisk init.usb.configfs.rc to use FunctionFS MTP/PTP (ffs.mtp) + TR10RS1 Windows VID/PIDs
+if sudo test -f ./init.usb.configfs.rc; then
+  sudo python3 - ./init.usb.configfs.rc <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, "r", encoding="utf-8").read()
+s = s.replace("functions/mtp.gs0", "functions/ffs.mtp")
+s = s.replace("functions/ptp.gs1", "functions/ffs.mtp")
+pid_map = [
+    ('write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"', "0x09ef"),
+    ('write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "mtp"', "0x0a5e"),
+    ('write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "mtp_adb"', "0x0a5f"),
+    ('write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "ptp"', "0x0a60"),
+    ('write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "ptp_adb"', "0x0a61"),
+    ('write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "rndis"', "0x0a62"),
+    ('write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "rndis_adb"', "0x0a63"),
+    ('write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "midi"', "0x0a64"),
+    ('write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "midi_adb"', "0x0a65"),
+]
+for anchor, pid in pid_map:
+    assert anchor in s, f"init.usb.configfs.rc anchor not found: {anchor}"
+    s = s.replace(
+        anchor,
+        f"write /config/usb_gadget/g1/idVendor 0x8087\n    write /config/usb_gadget/g1/idProduct {pid}\n    {anchor}",
+        1,
+    )
+open(p, "w", encoding="utf-8", newline="\n").write(s)
+print("Patched ramdisk init.usb.configfs.rc for FunctionFS MTP/PTP + TR10RS1 VID/PIDs")
+PY
+  sudo chmod 0750 ./init.usb.configfs.rc
 fi
 
 BASE_INIT_RC=""
@@ -303,7 +392,7 @@ mkbootimg \
   --ramdisk_offset 0x01000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr console=tty0 loglevel=4 security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr quiet loglevel=0 vt.global_cursor_default=0 console=ttyS0,115200n8 security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"

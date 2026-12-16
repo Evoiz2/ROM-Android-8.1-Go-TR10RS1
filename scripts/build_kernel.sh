@@ -23,7 +23,7 @@ make ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" android-x86_64_defconfig
 make ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" olddefconfig
 
 echo "=== Verifying critical built-in kernel options ==="
-grep -E "^CONFIG_(64BIT|IA32_EMULATION|EFI_STUB|FB_EFI|DRM_I915|PWM_LPSS|BACKLIGHT_PWM|SDCARD_FS|USB_DWC3|USB_DWC3_ULPI|USB_ULPI_BUS|PHY_TUSB1210|USB_CONFIGFS_F_FS|ZSMALLOC|ZRAM|TOUCHSCREEN_GOODIX|ACPI_TABLE_UPGRADE|AXP288_FUEL_GAUGE)=" .config || true
+grep -E "^CONFIG_(64BIT|IA32_EMULATION|EFI_STUB|FB_EFI|DRM_I915|PWM_LPSS|BACKLIGHT_PWM|SDCARD_FS|USB_DWC3|USB_DWC3_ULPI|USB_ULPI_BUS|PHY_TUSB1210|USB_CONFIGFS_UEVENT|USB_CONFIGFS_F_FS|ZSMALLOC|ZRAM|TOUCHSCREEN_GOODIX|ACPI_TABLE_UPGRADE|AXP288_FUEL_GAUGE)=" .config || true
 
 # Fix GCC 10+ -fno-common multiple definition of __force_order in 4.19 x86_64 boot/compressed
 grep -q -- "-fcommon" arch/x86/boot/compressed/Makefile || echo 'KBUILD_CFLAGS += -fcommon' >> arch/x86/boot/compressed/Makefile
@@ -88,14 +88,54 @@ new_irq_excl = (
     "\t\t\t\twritel(0x05, val_reg);\n"
     "\t\t\tdev_info(dev, \"TR10RS1: switched SCORE pin 94 (SIO_PWM0) to mux:1 for LPSS PWM0\\n\");\n"
     "\t\t}\n"
-    "\t\tif (value & BYT_DIRECT_IRQ_EN) {\n"
+    "\t\t/* TR10RS1_PROTECT_ALT_MUX_IRQ: exclude non-GPIO alt-func pins (e.g. SUS pin 35 USB_ULPI_DATA3)\n"
+    "\t\t * from IRQ domain so bogus ACPI GpioInt (BMA250E:00) never enables BYT_GLITCH_FILTER_EN on ULPI */\n"
+    "\t\tif ((value & BYT_DIRECT_IRQ_EN) ||\n"
+    "\t\t    ((value & BYT_PIN_MUX) != byt_get_gpio_mux(vg, pin))) {\n"
     "\t\t\tclear_bit(i, gc->irq.valid_mask);"
 )
-if "TR10RS1: switched SCORE pin 94 (SIO_PWM0)" not in s2:
+if "TR10RS1_PROTECT_ALT_MUX_IRQ" not in s2:
     assert old_irq_excl in s2, "pinctrl-baytrail.c irq valid_mask needle not found"
     s2 = s2.replace(old_irq_excl, new_irq_excl, 1)
+
+    unmask_old = (
+        "\traw_spin_lock_irqsave(&vg->lock, flags);\n"
+        "\tvalue = readl(reg);\n\n"
+        "\tswitch (irqd_get_trigger_type(d)) {"
+    )
+    unmask_new = (
+        "\traw_spin_lock_irqsave(&vg->lock, flags);\n"
+        "\tvalue = readl(reg);\n"
+        "\tif ((value & BYT_PIN_MUX) != byt_get_gpio_mux(vg, offset)) {\n"
+        "\t\traw_spin_unlock_irqrestore(&vg->lock, flags);\n"
+        "\t\treturn;\n"
+        "\t}\n\n"
+        "\tswitch (irqd_get_trigger_type(d)) {"
+    )
+    assert unmask_old in s2, "pinctrl-baytrail.c byt_irq_unmask needle not found"
+    s2 = s2.replace(unmask_old, unmask_new, 1)
+
+    type_old = (
+        "\traw_spin_lock_irqsave(&vg->lock, flags);\n"
+        "\tvalue = readl(reg);\n\n"
+        "\tWARN(value & BYT_DIRECT_IRQ_EN,"
+    )
+    type_new = (
+        "\traw_spin_lock_irqsave(&vg->lock, flags);\n"
+        "\tvalue = readl(reg);\n"
+        "\tif ((value & BYT_PIN_MUX) != byt_get_gpio_mux(vg, offset)) {\n"
+        "\t\traw_spin_unlock_irqrestore(&vg->lock, flags);\n"
+        "\t\tdev_warn_once(&vg->pdev->dev,\n"
+        "\t\t\t      \"TR10RS1: refusing IRQ on non-GPIO alt-mux pin %u (conf0=0x%08x)\\n\",\n"
+        "\t\t\t      offset, value);\n"
+        "\t\treturn -EINVAL;\n"
+        "\t}\n\n"
+        "\tWARN(value & BYT_DIRECT_IRQ_EN,"
+    )
+    assert type_old in s2, "pinctrl-baytrail.c byt_irq_type needle not found"
+    s2 = s2.replace(type_old, type_new, 1)
     open(p2, "w", encoding="utf-8", newline="\n").write(s2)
-    print("Patched pinctrl-baytrail.c for Goodix SUS GPIO 3 & SIO_PWM0 mux:1")
+    print("Patched pinctrl-baytrail.c for Goodix SUS GPIO 3, SIO_PWM0 mux:1 & alt-mux ULPI IRQ protection")
 
 # 3) LPSS PWM0 (80860F09:00): register pwm_lookup for i915 backlight & probe at fs_initcall (before i915)
 p3 = "drivers/pwm/pwm-lpss-platform.c"
@@ -325,11 +365,23 @@ if "TR10RS1_EXT_HP_JACK" not in s5:
     open(p5, "w", encoding="utf-8", newline="\n").write(s5)
     print("Patched sound/soc/intel/boards/bytcr_rt5640.c for TR10RS1 SSP0-AIF1 + SUS GPIO 27 jack")
 
-# 6) USB Device DWC3 PCI (8086:0f37 + TI TUSB1210 ULPI PHY): force USB 2.0 high-speed,
-#    disable SUSPHY, and re-enable Bay Trail ULPI refclock on resume (prevents ep0out failure)
+# 6) USB Device DWC3 PCI (8086:0f37 + TI TUSB1210 ULPI PHY):
+#    - Fix swapped platform_bytcr_gpios (INT33FC:00 pin 54 = cs, INT33FC:02 pin 14 = reset; upstream 62e3f0afe246)
+#    - Force USB 2.0 high-speed, disable SUSPHY, and re-enable Bay Trail ULPI refclock on resume
 p6 = "drivers/usb/dwc3/dwc3-pci.c"
 s6 = open(p6, "r", encoding="utf-8").read()
 if "TR10RS1_BYT_DWC3_HS" not in s6:
+    gpio_old = (
+        "\t\tGPIO_LOOKUP(\"INT33FC:00\", 54, \"reset\", GPIO_ACTIVE_HIGH),\n"
+        "\t\tGPIO_LOOKUP(\"INT33FC:02\", 14, \"cs\", GPIO_ACTIVE_HIGH),"
+    )
+    gpio_new = (
+        "\t\tGPIO_LOOKUP(\"INT33FC:00\", 54, \"cs\", GPIO_ACTIVE_HIGH),\n"
+        "\t\tGPIO_LOOKUP(\"INT33FC:02\", 14, \"reset\", GPIO_ACTIVE_HIGH),"
+    )
+    assert gpio_old in s6, "dwc3-pci.c platform_bytcr_gpios needle not found"
+    s6 = s6.replace(gpio_old, gpio_new, 1)
+
     dwc_old = (
         "static const struct property_entry dwc3_pci_intel_properties[] = {\n"
         "\tPROPERTY_ENTRY_STRING(\"dr_mode\", \"peripheral\"),\n"
@@ -565,9 +617,18 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
     print("Patched drivers/extcon/extcon-axp288.c for TR10RS1 USB D+/D- MUX (SUS GPIO 1)")
 
 # 9) TI TUSB1210 ULPI PHY: fix upstream 4.19 uninitialized stack variable 'val' corrupting reg 0x80 (DP/DM polarity)
+#    and apply TR10RS1 factory eye diagram tuning (0x6f) confirmed from Android 6.0 vmlinux
 p9 = "drivers/phy/ti/phy-tusb1210.c"
 s9 = open(p9, "r", encoding="utf-8").read()
 if "TR10RS1_TUSB1210_INIT_VAL" not in s9:
+    inc9_old = "#include <linux/phy/ulpi_phy.h>\n"
+    inc9_new = (
+        "#include <linux/phy/ulpi_phy.h>\n"
+        "#include <linux/dmi.h>\n"
+    )
+    assert inc9_old in s9, "phy-tusb1210.c ulpi_phy.h needle not found"
+    s9 = s9.replace(inc9_old, inc9_new, 1)
+
     tusb_old = (
         "\tstruct tusb1210 *tusb;\n"
         "\tu8 val, reg;\n"
@@ -599,12 +660,14 @@ if "TR10RS1_TUSB1210_INIT_VAL" not in s9:
         "\t\treg |= val << TUSB1210_VENDOR_SPECIFIC2_ZHSDRV_SHIFT;\n\n"
         "\t/* DP/DM swap control */\n"
         "\tif (!device_property_read_u8(&ulpi->dev, \"datapolarity\", &val))\n"
-        "\t\treg |= val << TUSB1210_VENDOR_SPECIFIC2_DP_SHIFT;"
+        "\t\treg |= val << TUSB1210_VENDOR_SPECIFIC2_DP_SHIFT;\n\n"
+        "\tif (!reg && dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\"))\n"
+        "\t\treg = 0x6f;"
     )
     assert tusb_props_old in s9, "phy-tusb1210.c props needle not found"
     s9 = s9.replace(tusb_props_old, tusb_props_new, 1)
     open(p9, "w", encoding="utf-8", newline="\n").write(s9)
-    print("Patched drivers/phy/ti/phy-tusb1210.c to fix uninitialized val corrupting VENDOR_SPECIFIC2")
+    print("Patched drivers/phy/ti/phy-tusb1210.c (init val=0 + TR10RS1 0x6f eye tuning)")
 
 # 10) Bay Trail SDIO host (INT33BB / 80860F14:02): disable SDHCI_ACPI_RUNTIME_PM & MMC_CAP_POWER_OFF_CARD
 #     so ACPI _PS3 never cuts GPO2.WFD3 (SUS GPIO 22) power to RTL8723BS Wi-Fi chip mid-session
@@ -634,6 +697,23 @@ if "TR10RS1_SDIO_NO_PM" not in s10:
     s10 = s10.replace(sdio_old, sdio_new, 1)
     open(p10, "w", encoding="utf-8", newline="\n").write(s10)
     print("Patched drivers/mmc/host/sdhci-acpi.c to disable SDIO runtime PM / card power-off")
+
+# 11) RTL8723BS SDIO suspend: request MMC_PM_KEEP_POWER so mmc_sdio_suspend() keeps the Wi-Fi card powered
+#     across s2idle/suspend instead of resetting/powering off mmc1 (prevents 0-networks bug after sleep)
+p11 = "drivers/staging/rtl8723bs/os_dep/sdio_intf.c"
+s11 = open(p11, "r", encoding="utf-8").read()
+if "TR10RS1_SDIO_KEEP_POWER" not in s11:
+    susp_old = "\treturn rtw_suspend_common(padapter);\n}"
+    susp_new = (
+        "\t/* TR10RS1_SDIO_KEEP_POWER: keep SDIO card powered across s2idle/suspend */\n"
+        "\tif (sdio_get_host_pm_caps(func) & MMC_PM_KEEP_POWER)\n"
+        "\t\tsdio_set_host_pm_flags(func, MMC_PM_KEEP_POWER);\n"
+        "\treturn rtw_suspend_common(padapter);\n}"
+    )
+    assert susp_old in s11, "sdio_intf.c rtw_sdio_suspend needle not found"
+    s11 = s11.replace(susp_old, susp_new, 1)
+    open(p11, "w", encoding="utf-8", newline="\n").write(s11)
+    print("Patched drivers/staging/rtl8723bs/os_dep/sdio_intf.c for MMC_PM_KEEP_POWER on suspend")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
