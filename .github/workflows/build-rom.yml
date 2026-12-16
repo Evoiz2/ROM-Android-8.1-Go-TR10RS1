@@ -52,6 +52,14 @@ jobs:
           chmod +x scripts/build_kernel.sh
           ./scripts/build_kernel.sh
 
+      - name: Upload compiled kernel artifact (reusable on ROM retry)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tr10rs1-kernel-4.19
+          path: out/kernel_out
+          retention-days: 7
+
       - name: Build Android 8.1 Go ROM package
         run: |
           chmod +x scripts/build_rom.sh

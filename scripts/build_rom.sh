@@ -11,6 +11,7 @@ BASE_ZIP_URL="${BASE_ZIP_URL:-https://github.com/PotatoCharge/ROM-Android-6.0-TR
 WEBVIEW_URL="${WEBVIEW_URL:-https://github.com/JonaNorman/WebViewPackage/releases/download/google/122.0.6261.64_min26_x86.apk}"
 AURORA_URL="${AURORA_URL:-https://f-droid.org/repo/com.aurora.store_76.apk}"
 VIA_URL="${VIA_URL:-https://res.viayoo.com/v1/via-release.apk}"
+VIA_FALLBACK_URL="${VIA_FALLBACK_URL:-https://web.archive.org/web/2026id_/https://res.viayoo.com/v1/via-release.apk}"
 NEWPIPE_URL="${NEWPIPE_URL:-https://github.com/TeamNewPipe/NewPipe/releases/download/v0.29.3/NewPipe_v0.29.3.apk}"
 MICROG_GMS_URL="${MICROG_GMS_URL:-https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.google.android.gms-252432036.apk}"
 MICROG_COMPANION_URL="${MICROG_COMPANION_URL:-https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.android.vending-84022636.apk}"
@@ -28,31 +29,33 @@ echo "[2/7] Downloading Android-x86 8.1-r6 ISO, TR10RS1 base images, WebView & F
 DL_DIR="${DL_DIR:-$ROOT_DIR/work/downloads}"
 mkdir -p "$DL_DIR"
 if [ ! -s "$DL_DIR/android-x86-8.1-r6.iso" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/android-x86-8.1-r6.iso" "$ISO_URL"
+  curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/android-x86-8.1-r6.iso" "$ISO_URL"
 fi
 if [ ! -s "$DL_DIR/base60.zip" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/base60.zip" "$BASE_ZIP_URL"
+  curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/base60.zip" "$BASE_ZIP_URL"
 fi
 if [ ! -s "$DL_DIR/GoogleWebView_x86.apk" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/GoogleWebView_x86.apk" "$WEBVIEW_URL"
+  curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/GoogleWebView_x86.apk" "$WEBVIEW_URL"
 fi
 if [ ! -s "$DL_DIR/AuroraStore.apk" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/AuroraStore.apk" "$AURORA_URL"
+  curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/AuroraStore.apk" "$AURORA_URL"
 fi
 if [ ! -s "$DL_DIR/ViaBrowser.apk" ]; then
-  curl -fL --retry 3 -A "Mozilla/5.0" -o "$DL_DIR/ViaBrowser.apk" "$VIA_URL"
+  curl -fL --retry 3 --retry-delay 3 --retry-all-errors --connect-timeout 15 --max-time 60 -A "Mozilla/5.0" -o "$DL_DIR/ViaBrowser.apk" "$VIA_URL" \
+    || curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 180 -A "Mozilla/5.0" -o "$DL_DIR/ViaBrowser.apk" "$VIA_FALLBACK_URL"
+  unzip -tq "$DL_DIR/ViaBrowser.apk" >/dev/null
 fi
 if [ ! -s "$DL_DIR/NewPipe.apk" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/NewPipe.apk" "$NEWPIPE_URL"
+  curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/NewPipe.apk" "$NEWPIPE_URL"
 fi
 if [ ! -s "$DL_DIR/GmsCore.apk" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/GmsCore.apk" "$MICROG_GMS_URL"
+  curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/GmsCore.apk" "$MICROG_GMS_URL"
 fi
 if [ ! -s "$DL_DIR/Phonesky.apk" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/Phonesky.apk" "$MICROG_COMPANION_URL"
+  curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/Phonesky.apk" "$MICROG_COMPANION_URL"
 fi
 if [ ! -s "$DL_DIR/GsfProxy.apk" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/GsfProxy.apk" "$MICROG_GSF_URL"
+  curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/GsfProxy.apk" "$MICROG_GSF_URL"
 fi
 
 echo "[3/7] Extracting Android-x86 8.1-r6 system.img & ramdisk.img..."
@@ -343,7 +346,7 @@ sudo cp -a "$KERNEL_OUT/modules/lib/modules/"* "$SYS_PREFIX/lib/modules/"
 echo "Installing Intel Houdini 8.1 (houdini8_y) for armeabi-v7a ARM translation..."
 HOUDINI_URL="http://dl.android-x86.org/houdini/8_y/houdini.sfs"
 rm -rf "$WORK_DIR/houdini.sfs" "$WORK_DIR/houdini_unpacked"
-curl -fL --retry 3 "$HOUDINI_URL" -o "$WORK_DIR/houdini.sfs"
+curl -fL --retry 5 --retry-delay 3 --retry-all-errors "$HOUDINI_URL" -o "$WORK_DIR/houdini.sfs"
 unsquashfs -f -d "$WORK_DIR/houdini_unpacked" "$WORK_DIR/houdini.sfs"
 sudo mkdir -p "$SYS_PREFIX/lib/arm" "$SYS_PREFIX/bin"
 sudo cp -a "$WORK_DIR/houdini_unpacked/"* "$SYS_PREFIX/lib/arm/"
@@ -363,7 +366,7 @@ rm -rf "$WORK_DIR/houdini.sfs" "$WORK_DIR/houdini_unpacked"
 
 # Update /system/etc/security/cacerts with modern Mozilla Root CA certificates (adds ISRG Root X1/X2, GTS R1-R4, etc.)
 echo "Updating /system/etc/security/cacerts with modern Root CA certificates..."
-curl -fL --retry 3 "https://curl.se/ca/cacert.pem" -o "$WORK_DIR/cacert.pem"
+curl -fL --retry 5 --retry-delay 3 --retry-all-errors "https://curl.se/ca/cacert.pem" -o "$WORK_DIR/cacert.pem"
 sudo python3 - "$WORK_DIR/cacert.pem" "$SYS_PREFIX/etc/security/cacerts" <<'PY'
 import glob, os, re, subprocess, sys
 
