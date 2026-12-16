@@ -9,7 +9,6 @@ RELEASE_DIR="$ROOT_DIR/out/ROM_ANDROID_8.1_GO_TR10RS1"
 ISO_URL="${ISO_URL:-https://sourceforge.net/projects/android-x86/files/Release%208.1/android-x86-8.1-r6.iso/download}"
 BASE_ZIP_URL="${BASE_ZIP_URL:-https://github.com/PotatoCharge/ROM-Android-6.0-TR10RS1/releases/download/v1.1/ROM.ANDROID.6.0.TR10RS1.zip}"
 WEBVIEW_URL="${WEBVIEW_URL:-https://github.com/JonaNorman/WebViewPackage/releases/download/google/122.0.6261.64_min26_x86.apk}"
-FDROID_URL="${FDROID_URL:-https://f-droid.org/F-Droid.apk}"
 AURORA_URL="${AURORA_URL:-https://f-droid.org/repo/com.aurora.store_76.apk}"
 VIA_URL="${VIA_URL:-https://res.viayoo.com/v1/via-release.apk}"
 NEWPIPE_URL="${NEWPIPE_URL:-https://github.com/TeamNewPipe/NewPipe/releases/download/v0.29.3/NewPipe_v0.29.3.apk}"
@@ -36,9 +35,6 @@ if [ ! -s "$DL_DIR/base60.zip" ]; then
 fi
 if [ ! -s "$DL_DIR/GoogleWebView_x86.apk" ]; then
   curl -fL --retry 3 -o "$DL_DIR/GoogleWebView_x86.apk" "$WEBVIEW_URL"
-fi
-if [ ! -s "$DL_DIR/FDroid.apk" ]; then
-  curl -fL --retry 3 -o "$DL_DIR/FDroid.apk" "$FDROID_URL"
 fi
 if [ ! -s "$DL_DIR/AuroraStore.apk" ]; then
   curl -fL --retry 3 -o "$DL_DIR/AuroraStore.apk" "$AURORA_URL"
@@ -93,6 +89,54 @@ while IFS= read -r line; do
   sudo rm -rf "$SYS_PREFIX/app/$pkg" "$SYS_PREFIX/priv-app/$pkg"
 done < "$ROOT_DIR/system_mods/debloat_list.txt"
 
+# Guaranteed removal by AndroidManifest package name (catches Terminal/DevTools/Calibration/Browser/Camera regardless of folder name)
+sudo python3 - "$SYS_PREFIX" <<'PY'
+import glob, os, shutil, sys, zipfile
+
+sys_prefix = sys.argv[1]
+ban_pkgs = [
+    "jackpal.androidterm",
+    "com.android.terminal",
+    "com.android.development",
+    "org.zeroxlab.util.tscal",
+    "com.android.browser",
+    "org.lineageos.jelly",
+    "com.android.camera2",
+    "com.android.camera",
+]
+ban_needles = []
+for p in ban_pkgs:
+    ban_needles.append((p, p.encode("utf-8"), p.encode("utf-16le")))
+
+for base in ("app", "priv-app"):
+    root = os.path.join(sys_prefix, base)
+    if not os.path.isdir(root):
+        continue
+    for entry in sorted(os.listdir(root)):
+        full = os.path.join(root, entry)
+        apks = [full] if full.endswith(".apk") and os.path.isfile(full) else glob.glob(os.path.join(full, "*.apk"))
+        removed = False
+        for apk in apks:
+            try:
+                with zipfile.ZipFile(apk) as z:
+                    if "AndroidManifest.xml" not in z.namelist():
+                        continue
+                    m = z.read("AndroidManifest.xml")
+            except Exception:
+                continue
+            for pname, u8, u16 in ban_needles:
+                if u8 in m or u16 in m:
+                    print(f"Debloat manifest-match: removing {base}/{entry} ({pname})")
+                    if os.path.isdir(full):
+                        shutil.rmtree(full)
+                    else:
+                        os.remove(full)
+                    removed = True
+                    break
+            if removed:
+                break
+PY
+
 # Verify zero GMS / Google bloat remains
 for g in GmsCore Phonesky GoogleServicesFramework GoogleLoginService SetupWizard Velvet Chrome WebViewGoogle; do
   if sudo test -d "$SYS_PREFIX/app/$g" || sudo test -d "$SYS_PREFIX/priv-app/$g"; then
@@ -101,13 +145,12 @@ for g in GmsCore Phonesky GoogleServicesFramework GoogleLoginService SetupWizard
   fi
 done
 
-# Install official Google Android System WebView (x86, Android 8.0+), F-Droid, Aurora Store, Via Browser, NewPipe & microG (3 modules)
-sudo mkdir -p "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore" \
+# Install official Google Android System WebView (x86, Android 8.0+), Aurora Store, Via Browser, NewPipe & microG (3 modules)
+sudo mkdir -p "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/AuroraStore" \
               "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" \
               "$SYS_PREFIX/priv-app/GmsCore" "$SYS_PREFIX/priv-app/Phonesky" "$SYS_PREFIX/priv-app/GsfProxy" \
               "$SYS_PREFIX/etc/permissions" "$SYS_PREFIX/etc/sysconfig"
 sudo cp "$DL_DIR/GoogleWebView_x86.apk" "$SYS_PREFIX/app/webview/webview.apk"
-sudo cp "$DL_DIR/FDroid.apk" "$SYS_PREFIX/app/FDroid/FDroid.apk"
 sudo cp "$DL_DIR/AuroraStore.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk"
 sudo cp "$DL_DIR/ViaBrowser.apk" "$SYS_PREFIX/app/ViaBrowser/ViaBrowser.apk"
 sudo cp "$DL_DIR/NewPipe.apk" "$SYS_PREFIX/app/NewPipe/NewPipe.apk"
@@ -116,10 +159,10 @@ sudo cp "$DL_DIR/Phonesky.apk" "$SYS_PREFIX/priv-app/Phonesky/Phonesky.apk"
 sudo cp "$DL_DIR/GsfProxy.apk" "$SYS_PREFIX/priv-app/GsfProxy/GsfProxy.apk"
 sudo cp "$ROOT_DIR/system_mods/etc/permissions/privapp-permissions-microg.xml" "$SYS_PREFIX/etc/permissions/privapp-permissions-microg.xml"
 sudo cp "$ROOT_DIR/system_mods/etc/sysconfig/microg.xml" "$SYS_PREFIX/etc/sysconfig/microg.xml"
-sudo chmod 0755 "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/FDroid" "$SYS_PREFIX/app/AuroraStore" \
+sudo chmod 0755 "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/AuroraStore" \
                 "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" \
                 "$SYS_PREFIX/priv-app/GmsCore" "$SYS_PREFIX/priv-app/Phonesky" "$SYS_PREFIX/priv-app/GsfProxy"
-sudo chmod 0644 "$SYS_PREFIX/app/webview/webview.apk" "$SYS_PREFIX/app/FDroid/FDroid.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk" \
+sudo chmod 0644 "$SYS_PREFIX/app/webview/webview.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk" \
                 "$SYS_PREFIX/app/ViaBrowser/ViaBrowser.apk" "$SYS_PREFIX/app/NewPipe/NewPipe.apk" \
                 "$SYS_PREFIX/priv-app/GmsCore/GmsCore.apk" "$SYS_PREFIX/priv-app/Phonesky/Phonesky.apk" "$SYS_PREFIX/priv-app/GsfProxy/GsfProxy.apk" \
                 "$SYS_PREFIX/etc/permissions/privapp-permissions-microg.xml" "$SYS_PREFIX/etc/sysconfig/microg.xml"
@@ -189,6 +232,15 @@ done
 sudo rm -f "$SYS_PREFIX/bin/powerbtnd" "$SYS_PREFIX/vendor/bin/powerbtnd" "$SYS_PREFIX/etc/init/powerbtnd.rc" "$SYS_PREFIX/vendor/etc/init/powerbtnd.rc"
 # Remove android-x86 freeform/floating-window feature permission so Recents stays clean
 sudo rm -f "$SYS_PREFIX/etc/permissions/android.software.freeform_window_management.xml"
+# Advertise Android USB Host API capability (for Micro-USB wired keyboards & OTG peripherals)
+sudo mkdir -p "$SYS_PREFIX/etc/permissions"
+cat <<'XML' | sudo tee "$SYS_PREFIX/etc/permissions/android.hardware.usb.host.xml" >/dev/null
+<?xml version="1.0" encoding="utf-8"?>
+<permissions>
+    <feature name="android.hardware.usb.host" />
+</permissions>
+XML
+sudo chmod 0644 "$SYS_PREFIX/etc/permissions/android.hardware.usb.host.xml"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/etc/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/vendor/firmware/goodix_9271_cfg.bin"
@@ -286,6 +338,76 @@ sudo rm -rf "$KERNEL_OUT/modules/lib/modules/"*/build "$KERNEL_OUT/modules/lib/m
 find "$KERNEL_OUT/modules/lib/modules" -name "*.ko" -exec strip --strip-unneeded {} + 2>/dev/null || true
 sudo rm -rf "$SYS_PREFIX/lib/modules/"4.19*
 sudo cp -a "$KERNEL_OUT/modules/lib/modules/"* "$SYS_PREFIX/lib/modules/"
+
+# Preinstall official Android-x86 8.1 Intel Houdini (armeabi-v7a Native Bridge) directly in /system
+echo "Installing Intel Houdini 8.1 (houdini8_y) for armeabi-v7a ARM translation..."
+HOUDINI_URL="http://dl.android-x86.org/houdini/8_y/houdini.sfs"
+rm -rf "$WORK_DIR/houdini.sfs" "$WORK_DIR/houdini_unpacked"
+curl -fL --retry 3 "$HOUDINI_URL" -o "$WORK_DIR/houdini.sfs"
+unsquashfs -f -d "$WORK_DIR/houdini_unpacked" "$WORK_DIR/houdini.sfs"
+sudo mkdir -p "$SYS_PREFIX/lib/arm" "$SYS_PREFIX/bin"
+sudo cp -a "$WORK_DIR/houdini_unpacked/"* "$SYS_PREFIX/lib/arm/"
+HOUDINI_SO="$(find "$SYS_PREFIX/lib/arm" -maxdepth 2 -name 'libhoudini.so' | head -n 1)"
+HOUDINI_BIN="$(find "$SYS_PREFIX/lib/arm" -maxdepth 2 -name 'houdini' -type f | head -n 1)"
+[ -n "$HOUDINI_SO" ] && [ -s "$HOUDINI_SO" ] || { echo "Error: libhoudini.so not found inside houdini8_y.sfs" >&2; exit 1; }
+[ -n "$HOUDINI_BIN" ] && [ -s "$HOUDINI_BIN" ] || { echo "Error: houdini binary not found inside houdini8_y.sfs" >&2; exit 1; }
+sudo cp "$HOUDINI_SO" "$SYS_PREFIX/lib/libhoudini.so"
+sudo cp "$HOUDINI_BIN" "$SYS_PREFIX/bin/houdini"
+sudo chmod 0644 "$SYS_PREFIX/lib/libhoudini.so"
+sudo chmod 0755 "$SYS_PREFIX/bin/houdini" "$HOUDINI_BIN"
+sudo find "$SYS_PREFIX/lib/arm" -type d -exec chmod 0755 {} +
+sudo find "$SYS_PREFIX/lib/arm" -name '*.so*' -exec chmod 0644 {} +
+ls -lh "$SYS_PREFIX/lib/libhoudini.so" "$SYS_PREFIX/bin/houdini" "$SYS_PREFIX/lib/arm/cpuinfo"
+rm -rf "$WORK_DIR/houdini.sfs" "$WORK_DIR/houdini_unpacked"
+
+# Update /system/etc/security/cacerts with modern Mozilla Root CA certificates (adds ISRG Root X1/X2, GTS R1-R4, etc.)
+echo "Updating /system/etc/security/cacerts with modern Root CA certificates..."
+curl -fL --retry 3 "https://curl.se/ca/cacert.pem" -o "$WORK_DIR/cacert.pem"
+sudo python3 - "$WORK_DIR/cacert.pem" "$SYS_PREFIX/etc/security/cacerts" <<'PY'
+import glob, os, re, subprocess, sys
+
+pem_path, cacerts_dir = sys.argv[1:3]
+os.makedirs(cacerts_dir, exist_ok=True)
+raw = open(pem_path, "r", encoding="utf-8", errors="ignore").read()
+blocks = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", raw, re.S)
+assert len(blocks) >= 100, f"Unexpectedly few certs in cacert.pem: {len(blocks)}"
+
+existing_pems = set()
+for f in glob.glob(os.path.join(cacerts_dir, "*.[0-9]*")):
+    txt = open(f, "r", encoding="utf-8", errors="ignore").read()
+    m = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", txt, re.S)
+    if m:
+        existing_pems.add(re.sub(r"\s+", "", m.group(0)))
+
+added = 0
+for blk in blocks:
+    norm = re.sub(r"\s+", "", blk)
+    if norm in existing_pems:
+        continue
+    r_hash = subprocess.run(
+        ["openssl", "x509", "-inform", "PEM", "-subject_hash_old", "-noout"],
+        input=blk + "\n", text=True, capture_output=True, check=True,
+    )
+    h = r_hash.stdout.strip()
+    assert len(h) == 8, f"Bad subject_hash_old: {h}"
+    r_fmt = subprocess.run(
+        ["openssl", "x509", "-inform", "PEM", "-text", "-fingerprint"],
+        input=blk + "\n", text=True, capture_output=True, check=True,
+    )
+    idx = 0
+    while os.path.exists(os.path.join(cacerts_dir, f"{h}.{idx}")):
+        idx += 1
+    out_p = os.path.join(cacerts_dir, f"{h}.{idx}")
+    open(out_p, "w", encoding="utf-8", newline="\n").write(r_fmt.stdout)
+    os.chmod(out_p, 0o644)
+    existing_pems.add(norm)
+    added += 1
+
+assert os.path.isfile(os.path.join(cacerts_dir, "4042bcee.0")), "ISRG Root X1 (4042bcee.0) missing!"
+total = len(glob.glob(os.path.join(cacerts_dir, "*.[0-9]*")))
+print(f"Updated system CA store: added {added} modern Root CAs (total={total}, ISRG Root X1 verified)")
+PY
+rm -f "$WORK_DIR/cacert.pem"
 
 # Build compact 1920 MiB ext4 image (491520 * 4096 = 1.875 GiB, safely < 2.0 GiB mmcblk0p15)
 sudo sync

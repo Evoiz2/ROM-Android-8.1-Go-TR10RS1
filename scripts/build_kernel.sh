@@ -365,12 +365,23 @@ if "TR10RS1_EXT_HP_JACK" not in s5:
     open(p5, "w", encoding="utf-8", newline="\n").write(s5)
     print("Patched sound/soc/intel/boards/bytcr_rt5640.c for TR10RS1 SSP0-AIF1 + SUS GPIO 27 jack")
 
-# 6) USB Device DWC3 PCI (8086:0f37 + TI TUSB1210 ULPI PHY):
+# 6) USB Dual-Role DWC3 PCI (8086:0f37 + TI TUSB1210 ULPI PHY):
 #    - Fix swapped platform_bytcr_gpios (INT33FC:00 pin 54 = cs, INT33FC:02 pin 14 = reset; upstream 62e3f0afe246)
+#    - Enable dr_mode="otg" (Device for PC ADB/MTP + Host for Micro-USB keyboard/OTG via axp288_extcon EXTCON_USB_HOST)
+#    - Defer dwc3_pci_probe on TR10RS1 until axp288_extcon is registered so dwc3.0.auto probes once cleanly
 #    - Force USB 2.0 high-speed, disable SUSPHY, and re-enable Bay Trail ULPI refclock on resume
 p6 = "drivers/usb/dwc3/dwc3-pci.c"
 s6 = open(p6, "r", encoding="utf-8").read()
-if "TR10RS1_BYT_DWC3_HS" not in s6:
+if "TR10RS1_BYT_DWC3_OTG" not in s6:
+    inc6_old = "#include <linux/delay.h>\n"
+    inc6_new = (
+        "#include <linux/delay.h>\n"
+        "#include <linux/dmi.h>\n"
+        "#include <linux/extcon.h>\n"
+    )
+    assert inc6_old in s6, "dwc3-pci.c delay.h needle not found"
+    s6 = s6.replace(inc6_old, inc6_new, 1)
+
     gpio_old = (
         "\t\tGPIO_LOOKUP(\"INT33FC:00\", 54, \"reset\", GPIO_ACTIVE_HIGH),\n"
         "\t\tGPIO_LOOKUP(\"INT33FC:02\", 14, \"cs\", GPIO_ACTIVE_HIGH),"
@@ -390,9 +401,9 @@ if "TR10RS1_BYT_DWC3_HS" not in s6:
         "};"
     )
     dwc_new = (
-        "/* TR10RS1_BYT_DWC3_HS: Bay Trail DWC3 + TI TUSB1210 ULPI PHY */\n"
+        "/* TR10RS1_BYT_DWC3_OTG: Bay Trail DWC3 + TI TUSB1210 ULPI PHY (Dual-Role Device + OTG Host) */\n"
         "static const struct property_entry dwc3_pci_intel_properties[] = {\n"
-        "\tPROPERTY_ENTRY_STRING(\"dr_mode\", \"peripheral\"),\n"
+        "\tPROPERTY_ENTRY_STRING(\"dr_mode\", \"otg\"),\n"
         "\tPROPERTY_ENTRY_STRING(\"maximum-speed\", \"high-speed\"),\n"
         "\tPROPERTY_ENTRY_BOOL(\"snps,dis_u2_susphy_quirk\"),\n"
         "\tPROPERTY_ENTRY_BOOL(\"snps,dis_u3_susphy_quirk\"),\n"
@@ -402,6 +413,22 @@ if "TR10RS1_BYT_DWC3_HS" not in s6:
     )
     assert dwc_old in s6, "dwc3-pci.c dwc3_pci_intel_properties needle not found"
     s6 = s6.replace(dwc_old, dwc_new, 1)
+
+    prb6_old = (
+        "\tret = pcim_enable_device(pci);\n"
+        "\tif (ret) {"
+    )
+    prb6_new = (
+        "\tif (pci->vendor == PCI_VENDOR_ID_INTEL &&\n"
+        "\t    pci->device == PCI_DEVICE_ID_INTEL_BYT &&\n"
+        "\t    dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\") &&\n"
+        "\t    !extcon_get_extcon_dev(\"axp288_extcon\"))\n"
+        "\t\treturn -EPROBE_DEFER;\n\n"
+        "\tret = pcim_enable_device(pci);\n"
+        "\tif (ret) {"
+    )
+    assert prb6_old in s6, "dwc3-pci.c probe pcim_enable_device needle not found"
+    s6 = s6.replace(prb6_old, prb6_new, 1)
 
     dwc_res_old = (
         "static int dwc3_pci_resume(struct device *dev)\n"
@@ -423,7 +450,7 @@ if "TR10RS1_BYT_DWC3_HS" not in s6:
     assert dwc_res_old in s6, "dwc3-pci.c dwc3_pci_resume needle not found"
     s6 = s6.replace(dwc_res_old, dwc_res_new, 1)
     open(p6, "w", encoding="utf-8", newline="\n").write(s6)
-    print("Patched drivers/usb/dwc3/dwc3-pci.c for Bay Trail ULPI high-speed, dis_u2_susphy & resume refclk")
+    print("Patched drivers/usb/dwc3/dwc3-pci.c for Bay Trail Dual-Role OTG, ULPI HS & resume refclk")
 
 # 7) Wi-Fi RTL8723BS stability: disable IPS / LPS / 1T1R antenna diversity / internal roaming,
 #    fix post-suspend fake netif_carrier_on so wpa_supplicant auto-reconnects cleanly, and block cfg80211 PS/LPS_Enter
@@ -488,21 +515,36 @@ if "TR10RS1_NO_LPS_ENTER" not in s7c:
     open(p7c, "w", encoding="utf-8", newline="\n").write(s7c)
     print("Patched drivers/staging/rtl8723bs/core/rtw_pwrctrl.c to bypass LPS_Enter")
 
-# 8) USB D+/D- physical analog MUX on TR10RS1 (INT33FC:02 SUS pin 1 = 'otg_gpio' from factory kernel):
-#    LOW (0) routes Micro-USB D+/D- to AXP288 PMIC for BC1.2 charger detection;
-#    HIGH (1) routes D+/D- to Bay Trail TUSB1210/DWC3 so Windows/Linux PCs detect ADB/MTP!
+# 8) TR10RS1 Micro-USB Dual-Role (Device + OTG Host) in extcon-axp288.c (exact hardware pins from stock Android 6.0):
+#    - SUS GPIO 1  (INT33FC:02 pin 1):  D+/D- physical analog MUX (0=AXP288 PMIC BC1.2, 1=Bay Trail TUSB1210/DWC3)
+#    - SUS GPIO 18 (INT33FC:02 pin 18): OTG ID pin 'dwc-gpio-id' (1=Device/idle, 0=OTG Host/Micro-USB keyboard)
+#    - NCORE GPIO 15 (INT33FC:01 pin 15): 5V OTG VBUS boost enable (0=OFF, 1=ON)
+#    - AXP288 reg 0x30 bit 7 (AXP20X_VBUS_IPSOUT_MGMT): disable VBUS->IPSOUT path while driving 5V OTG boost
 p8 = "drivers/extcon/extcon-axp288.c"
 s8 = open(p8, "r", encoding="utf-8").read()
-if "TR10RS1_USB_OTG_MUX" not in s8:
+if "TR10RS1_USB_OTG_HOST" not in s8:
     inc8_old = "#include <linux/workqueue.h>\n"
     inc8_new = (
         "#include <linux/workqueue.h>\n"
         "#include <linux/gpio/consumer.h>\n"
         "#include <linux/gpio/machine.h>\n"
         "#include <linux/dmi.h>\n"
+        "#include <linux/delay.h>\n"
     )
     assert inc8_old in s8, "extcon-axp288.c workqueue.h needle not found"
     s8 = s8.replace(inc8_old, inc8_new, 1)
+
+    cab8_old = (
+        "\tEXTCON_USB,\n"
+        "\tEXTCON_NONE,"
+    )
+    cab8_new = (
+        "\tEXTCON_USB,\n"
+        "\tEXTCON_USB_HOST,\n"
+        "\tEXTCON_NONE,"
+    )
+    assert cab8_old in s8, "extcon-axp288.c cables needle not found"
+    s8 = s8.replace(cab8_old, cab8_new, 1)
 
     st8_old = (
         "\tunsigned int previous_cable;\n"
@@ -512,14 +554,21 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
     st8_new = (
         "\tunsigned int previous_cable;\n"
         "\tbool vbus_attach;\n"
-        "\t/* TR10RS1_USB_OTG_MUX: SUS pin 1 (INT33FC:02 pin 1) D+/D- mux */\n"
+        "\t/* TR10RS1_USB_OTG_HOST: SUS1 D+/D- mux, SUS18 ID pin, NCORE15 5V VBUS boost */\n"
         "\tstruct gpio_desc *otg_mux;\n"
+        "\tstruct gpio_desc *otg_id;\n"
+        "\tstruct gpio_desc *otg_vbus;\n"
+        "\tint otg_id_irq;\n"
+        "\tbool otg_host_active;\n"
         "\tstruct delayed_work mux_check_work;\n"
+        "\tstruct delayed_work otg_id_work;\n"
         "};\n\n"
         "static struct gpiod_lookup_table tr10rs1_usb_mux_gpio_table = {\n"
         "\t.dev_id = \"axp288_extcon\",\n"
         "\t.table = {\n"
         "\t\tGPIO_LOOKUP(\"INT33FC:02\", 1, \"otg-mux\", GPIO_ACTIVE_HIGH),\n"
+        "\t\tGPIO_LOOKUP(\"INT33FC:02\", 18, \"otg-id\", GPIO_ACTIVE_HIGH),\n"
+        "\t\tGPIO_LOOKUP(\"INT33FC:01\", 15, \"otg-vbus\", GPIO_ACTIVE_HIGH),\n"
         "\t\t{}\n"
         "\t},\n"
         "};\n"
@@ -527,6 +576,19 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
     )
     assert st8_old in s8, "extcon-axp288.c struct info needle not found"
     s8 = s8.replace(st8_old, st8_new, 1)
+
+    guard8_old = (
+        "\tbool vbus_attach = false;\n\n"
+        "\tvbus_attach = axp288_get_vbus_attach(info);"
+    )
+    guard8_new = (
+        "\tbool vbus_attach = false;\n\n"
+        "\tif (info->otg_host_active)\n"
+        "\t\treturn 0;\n\n"
+        "\tvbus_attach = axp288_get_vbus_attach(info);"
+    )
+    assert guard8_old in s8, "extcon-axp288.c chrg_det guard needle not found"
+    s8 = s8.replace(guard8_old, guard8_new, 1)
 
     evt8_old = (
         "\tif (vbus_attach) {\n"
@@ -545,7 +607,7 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
         "\t\t\t\t\t\tvbus_attach);\n\n"
         "\t\tinfo->previous_cable = cable;\n"
         "\t}\n\n"
-        "\tif (info->otg_mux) {\n"
+        "\tif (info->otg_mux && !info->otg_host_active) {\n"
         "\t\tif (!vbus_attach) {\n"
         "\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
         "\t\t\tpm_relax(info->dev);\n"
@@ -569,10 +631,71 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
         "{"
     )
     put8_new = (
+        "static void axp288_otg_id_update(struct axp288_extcon_info *info)\n"
+        "{\n"
+        "\tint id_val;\n\n"
+        "\tif (!info->otg_id)\n"
+        "\t\treturn;\n\n"
+        "\tid_val = gpiod_get_value_cansleep(info->otg_id);\n"
+        "\tif (id_val < 0)\n"
+        "\t\treturn;\n\n"
+        "\tif (id_val == 0) {\n"
+        "\t\tif (!info->otg_host_active) {\n"
+        "\t\t\tinfo->otg_host_active = true;\n"
+        "\t\t\tif (info->previous_cable != EXTCON_NONE) {\n"
+        "\t\t\t\textcon_set_state_sync(info->edev, info->previous_cable, false);\n"
+        "\t\t\t\textcon_set_state_sync(info->edev, EXTCON_USB, false);\n"
+        "\t\t\t\tinfo->previous_cable = EXTCON_NONE;\n"
+        "\t\t\t}\n"
+        "\t\t\tpm_relax(info->dev);\n"
+        "\t\t\t/* Disable AXP288 VBUS->IPSOUT path BEFORE turning on 5V OTG boost */\n"
+        "\t\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), BIT(7));\n"
+        "\t\t\tif (info->otg_mux)\n"
+        "\t\t\t\tgpiod_set_value_cansleep(info->otg_mux, 1);\n"
+        "\t\t\tif (info->otg_vbus)\n"
+        "\t\t\t\tgpiod_set_value_cansleep(info->otg_vbus, 1);\n"
+        "\t\t\tusleep_range(15000, 20000);\n"
+        "\t\t\textcon_set_state_sync(info->edev, EXTCON_USB_HOST, true);\n"
+        "\t\t\tdev_info(info->dev, \"TR10RS1: OTG Host attached (SUS18=0) -> IPSOUT off, MUX=SoC, 5V VBUS ON\\n\");\n"
+        "\t\t} else {\n"
+        "\t\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), BIT(7));\n"
+        "\t\t\tif (info->otg_mux)\n"
+        "\t\t\t\tgpiod_set_value_cansleep(info->otg_mux, 1);\n"
+        "\t\t\tif (info->otg_vbus)\n"
+        "\t\t\t\tgpiod_set_value_cansleep(info->otg_vbus, 1);\n"
+        "\t\t}\n"
+        "\t} else if (info->otg_host_active) {\n"
+        "\t\textcon_set_state_sync(info->edev, EXTCON_USB_HOST, false);\n"
+        "\t\tif (info->otg_vbus)\n"
+        "\t\t\tgpiod_set_value_cansleep(info->otg_vbus, 0);\n"
+        "\t\tmsleep(50);\n"
+        "\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), 0);\n"
+        "\t\tinfo->otg_host_active = false;\n"
+        "\t\tif (info->otg_mux)\n"
+        "\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
+        "\t\tdev_info(info->dev, \"TR10RS1: OTG Host detached (SUS18=1) -> 5V VBUS OFF, IPSOUT on, Device mode\\n\");\n"
+        "\t\tschedule_delayed_work(&info->mux_check_work, msecs_to_jiffies(300));\n"
+        "\t}\n"
+        "}\n\n"
+        "static void axp288_otg_id_work(struct work_struct *work)\n"
+        "{\n"
+        "\tstruct axp288_extcon_info *info =\n"
+        "\t\tcontainer_of(work, struct axp288_extcon_info, otg_id_work.work);\n\n"
+        "\taxp288_otg_id_update(info);\n"
+        "}\n\n"
+        "static irqreturn_t axp288_otg_id_isr(int irq, void *data)\n"
+        "{\n"
+        "\tstruct axp288_extcon_info *info = data;\n\n"
+        "\tmod_delayed_work(system_long_wq, &info->otg_id_work,\n"
+        "\t\t\t msecs_to_jiffies(50));\n"
+        "\treturn IRQ_HANDLED;\n"
+        "}\n\n"
         "static void axp288_mux_check_work(struct work_struct *work)\n"
         "{\n"
         "\tstruct axp288_extcon_info *info =\n"
         "\t\tcontainer_of(work, struct axp288_extcon_info, mux_check_work.work);\n\n"
+        "\tif (info->otg_host_active)\n"
+        "\t\treturn;\n"
         "\tif (axp288_get_vbus_attach(info) && info->previous_cable == EXTCON_NONE)\n"
         "\t\taxp288_handle_chrg_det_event(info);\n"
         "}\n\n"
@@ -580,6 +703,9 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
         "{\n"
         "\tstruct axp288_extcon_info *info = data;\n\n"
         "\tcancel_delayed_work_sync(&info->mux_check_work);\n"
+        "\tcancel_delayed_work_sync(&info->otg_id_work);\n"
+        "\tif (info->otg_vbus)\n"
+        "\t\tgpiod_set_value_cansleep(info->otg_vbus, 0);\n"
         "}\n\n"
         "static void axp288_put_role_sw(void *data)\n"
         "{"
@@ -593,6 +719,7 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
     )
     prb8_new = (
         "\tINIT_DELAYED_WORK(&info->mux_check_work, axp288_mux_check_work);\n"
+        "\tINIT_DELAYED_WORK(&info->otg_id_work, axp288_otg_id_work);\n"
         "\tret = devm_add_action_or_reset(dev, axp288_cancel_mux_work, info);\n"
         "\tif (ret)\n"
         "\t\treturn ret;\n\n"
@@ -604,9 +731,15 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
         "\t\tinfo->otg_mux = devm_gpiod_get_optional(dev, \"otg-mux\", GPIOD_OUT_LOW);\n"
         "\t\tif (IS_ERR(info->otg_mux))\n"
         "\t\t\treturn PTR_ERR(info->otg_mux);\n"
+        "\t\tinfo->otg_id = devm_gpiod_get_optional(dev, \"otg-id\", GPIOD_IN);\n"
+        "\t\tif (IS_ERR(info->otg_id))\n"
+        "\t\t\treturn PTR_ERR(info->otg_id);\n"
+        "\t\tinfo->otg_vbus = devm_gpiod_get_optional(dev, \"otg-vbus\", GPIOD_OUT_LOW);\n"
+        "\t\tif (IS_ERR(info->otg_vbus))\n"
+        "\t\t\treturn PTR_ERR(info->otg_vbus);\n"
         "\t\tif (info->otg_mux) {\n"
         "\t\t\tdevice_init_wakeup(dev, true);\n"
-        "\t\t\tdev_info(dev, \"TR10RS1: claimed USB D+/D- MUX on SUS GPIO 1\\n\");\n"
+        "\t\t\tdev_info(dev, \"TR10RS1: claimed USB MUX (SUS1), OTG ID (SUS18), 5V VBUS (NCORE15)\\n\");\n"
         "\t\t}\n"
         "\t}\n\n"
         "\tinfo->vbus_attach = axp288_get_vbus_attach(info);\n\n"
@@ -621,9 +754,21 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
         "\treturn 0;"
     )
     en8_new = (
+        "\tif (info->otg_id) {\n"
+        "\t\tinfo->otg_id_irq = gpiod_to_irq(info->otg_id);\n"
+        "\t\tif (info->otg_id_irq > 0) {\n"
+        "\t\t\tret = devm_request_threaded_irq(dev, info->otg_id_irq,\n"
+        "\t\t\t\t\tNULL, axp288_otg_id_isr,\n"
+        "\t\t\t\t\tIRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING | IRQF_ONESHOT,\n"
+        "\t\t\t\t\t\"tr10rs1-otg-id\", info);\n"
+        "\t\t\tif (ret)\n"
+        "\t\t\t\tdev_warn(dev, \"TR10RS1: OTG ID IRQ %d failed: %d\\n\", info->otg_id_irq, ret);\n"
+        "\t\t}\n"
+        "\t\taxp288_otg_id_update(info);\n"
+        "\t}\n\n"
         "\t/* Start charger cable type detection */\n"
         "\taxp288_extcon_enable(info);\n"
-        "\tif (info->otg_mux)\n"
+        "\tif (info->otg_mux && !info->otg_host_active)\n"
         "\t\tschedule_delayed_work(&info->mux_check_work, msecs_to_jiffies(1500));\n\n"
         "\treturn 0;"
     )
@@ -643,7 +788,9 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
         "static int __maybe_unused axp288_extcon_resume(struct device *dev)\n"
         "{\n"
         "\tstruct axp288_extcon_info *info = dev_get_drvdata(dev);\n\n"
-        "\tif (info && info->otg_mux) {\n"
+        "\tif (info && info->otg_id)\n"
+        "\t\tmod_delayed_work(system_long_wq, &info->otg_id_work, msecs_to_jiffies(100));\n"
+        "\tif (info && info->otg_mux && !info->otg_host_active) {\n"
         "\t\tinfo->previous_cable = EXTCON_NONE;\n"
         "\t\tschedule_delayed_work(&info->mux_check_work, msecs_to_jiffies(300));\n"
         "\t}\n"
@@ -662,7 +809,7 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
     assert drv8_old in s8, "extcon-axp288.c platform_driver needle not found"
     s8 = s8.replace(drv8_old, drv8_new, 1)
     open(p8, "w", encoding="utf-8", newline="\n").write(s8)
-    print("Patched drivers/extcon/extcon-axp288.c for TR10RS1 USB D+/D- MUX + resume restore")
+    print("Patched drivers/extcon/extcon-axp288.c for TR10RS1 USB MUX + OTG Host (SUS18 ID + NCORE15 5V VBUS)")
 
 # 9) TI TUSB1210 ULPI PHY:
 #    - Fix upstream 4.19 uninitialized stack variable 'val' corrupting reg 0x80 (DP/DM polarity)
@@ -867,6 +1014,76 @@ if "TR10RS1_TCO_PM_SAFE" not in s13:
     s13 = s13.replace(res_old, res_new, 1)
     open(p13, "w", encoding="utf-8", newline="\n").write(s13)
     print("Patched drivers/watchdog/iTCO_wdt.c for safe suspend/resume TCO reload")
+
+# 14) Bosch BMA250E accelerometer (bmc150-accel-core.c):
+#     When pinctrl-baytrail refuses the miswired ACPI IRQ on SUS pin 35 (USB_ULPI_DATA3) with -EINVAL,
+#     fall back cleanly to polled IIO mode (data->irq = 0) instead of aborting probe so auto-rotation works!
+p14 = "drivers/iio/accel/bmc150-accel-core.c"
+s14 = open(p14, "r", encoding="utf-8").read()
+if "TR10RS1_ACCEL_IRQ_FALLBACK" not in s14:
+    acc_old = (
+        "\tif (data->irq > 0) {\n"
+        "\t\tret = devm_request_threaded_irq(\n"
+        "\t\t\t\t\t\tdev, data->irq,\n"
+        "\t\t\t\t\t\tbmc150_accel_irq_handler,\n"
+        "\t\t\t\t\t\tbmc150_accel_irq_thread_handler,\n"
+        "\t\t\t\t\t\tIRQF_TRIGGER_RISING,\n"
+        "\t\t\t\t\t\tBMC150_ACCEL_IRQ_NAME,\n"
+        "\t\t\t\t\t\tindio_dev);\n"
+        "\t\tif (ret)\n"
+        "\t\t\tgoto err_buffer_cleanup;"
+    )
+    acc_new = (
+        "\tif (data->irq > 0) {\n"
+        "\t\tret = devm_request_threaded_irq(\n"
+        "\t\t\t\t\t\tdev, data->irq,\n"
+        "\t\t\t\t\t\tbmc150_accel_irq_handler,\n"
+        "\t\t\t\t\t\tbmc150_accel_irq_thread_handler,\n"
+        "\t\t\t\t\t\tIRQF_TRIGGER_RISING,\n"
+        "\t\t\t\t\t\tBMC150_ACCEL_IRQ_NAME,\n"
+        "\t\t\t\t\t\tindio_dev);\n"
+        "\t\tif (ret) {\n"
+        "\t\t\t/* TR10RS1_ACCEL_IRQ_FALLBACK: keep BMA250E working in polled mode without touching ULPI pin */\n"
+        "\t\t\tdev_warn(dev, \"TR10RS1: accel IRQ %d unavailable (%d), using polled IIO mode\\n\",\n"
+        "\t\t\t\t data->irq, ret);\n"
+        "\t\t\tdata->irq = 0;\n"
+        "\t\t}\n"
+        "\t}\n"
+        "\tif (data->irq > 0) {"
+    )
+    assert acc_old in s14, "bmc150-accel-core.c irq probe needle not found"
+    s14 = s14.replace(acc_old, acc_new, 1)
+    open(p14, "w", encoding="utf-8", newline="\n").write(s14)
+    print("Patched drivers/iio/accel/bmc150-accel-core.c for polled IIO fallback (restores auto-rotation)")
+
+# 15) DesignWare USB3 DRD (drivers/usb/dwc3/drd.c):
+#     Bind Bay Trail DWC3 dual-role to axp288_extcon (EXTCON_USB_HOST) on TR10RS1 ACPI x86 (no OF node)
+p15 = "drivers/usb/dwc3/drd.c"
+s15 = open(p15, "r", encoding="utf-8").read()
+if "TR10RS1_DWC3_DRD_EXTCON" not in s15:
+    inc15_old = "#include <linux/extcon.h>\n"
+    inc15_new = (
+        "#include <linux/extcon.h>\n"
+        "#include <linux/dmi.h>\n"
+    )
+    assert inc15_old in s15, "dwc3/drd.c extcon.h needle not found"
+    s15 = s15.replace(inc15_old, inc15_new, 1)
+
+    ext15_old = "\tif (of_property_read_bool(dev->of_node, \"extcon\"))"
+    ext15_new = (
+        "\t/* TR10RS1_DWC3_DRD_EXTCON: use axp288_extcon EXTCON_USB_HOST on ACPI Bay Trail */\n"
+        "\tif (!dev->of_node && dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\")) {\n"
+        "\t\tedev = extcon_get_extcon_dev(\"axp288_extcon\");\n"
+        "\t\tif (!edev)\n"
+        "\t\t\treturn ERR_PTR(-EPROBE_DEFER);\n"
+        "\t\treturn edev;\n"
+        "\t}\n\n"
+        "\tif (of_property_read_bool(dev->of_node, \"extcon\"))"
+    )
+    assert ext15_old in s15, "dwc3/drd.c dwc3_get_extcon needle not found"
+    s15 = s15.replace(ext15_old, ext15_new, 1)
+    open(p15, "w", encoding="utf-8", newline="\n").write(s15)
+    print("Patched drivers/usb/dwc3/drd.c to bind TR10RS1 dual-role to axp288_extcon")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."

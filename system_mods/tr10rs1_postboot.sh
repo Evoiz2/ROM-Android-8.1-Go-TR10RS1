@@ -52,9 +52,27 @@ if [ -n "$UDC" ]; then
     fi
 fi
 
-# Reasegurar ADB TCP 5555 + USB y desactivar power_save de Wi-Fi
+# Reasegurar ADB TCP 5555 + USB, Intel Houdini (ARMv7) y desactivar power_save de Wi-Fi
 setprop service.adb.tcp.port 5555
 iw dev wlan0 set power_save off 2>/dev/null || true
+if [ "$(getprop persist.sys.nativebridge)" != "1" ]; then
+    setprop persist.sys.nativebridge 1
+fi
+[ -e /proc/sys/fs/binfmt_misc/arm_exe ] || /system/bin/enable_nativebridge >/dev/null 2>&1 || true
+
+# AdGuard DNS por defecto para todas las redes Wi-Fi (0 MB RAM, desactivable con persist.tr10rs1.adguard_dns=0)
+if [ "$(getprop persist.tr10rs1.adguard_dns)" != "0" ]; then
+    iptables -t nat -C OUTPUT ! -o lo -p udp --dport 53 -j DNAT --to-destination 94.140.15.15:53 2>/dev/null || {
+        iptables -t nat -A OUTPUT ! -o lo -p udp --dport 53 -m statistic --mode nth --every 2 --packet 0 -j DNAT --to-destination 94.140.14.14:53 2>/dev/null || true
+        iptables -t nat -A OUTPUT ! -o lo -p udp --dport 53 -j DNAT --to-destination 94.140.15.15:53 2>/dev/null || true
+        iptables -t nat -A OUTPUT ! -o lo -p tcp --dport 53 -j DNAT --to-destination 94.140.14.14:53 2>/dev/null || true
+    }
+    ip6tables -t nat -C OUTPUT ! -o lo -p udp --dport 53 -j DNAT --to-destination "[2a10:50c0::ad2:ff]:53" 2>/dev/null || {
+        ip6tables -t nat -A OUTPUT ! -o lo -p udp --dport 53 -m statistic --mode nth --every 2 --packet 0 -j DNAT --to-destination "[2a10:50c0::ad1:ff]:53" 2>/dev/null || true
+        ip6tables -t nat -A OUTPUT ! -o lo -p udp --dport 53 -j DNAT --to-destination "[2a10:50c0::ad2:ff]:53" 2>/dev/null || true
+        ip6tables -t nat -A OUTPUT ! -o lo -p tcp --dport 53 -j DNAT --to-destination "[2a10:50c0::ad1:ff]:53" 2>/dev/null || true
+    }
+fi
 
 # Reaplicar rutas ALSA bytcr-rt5640 (SSP0/modem_out -> AIF1 -> Stereo Speaker + HP path)
 if [ -r /proc/asound/card0/id ] && [ "$(cat /proc/asound/card0/id)" = "bytcrrt5640" ]; then

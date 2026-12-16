@@ -96,6 +96,8 @@ on boot
     setprop sys.usb.controller dwc3.0.auto
     setprop sys.usb.configfs 1
     setprop service.adb.tcp.port 5555
+    setprop persist.sys.nativebridge 1
+    start nativebridge
     start adbd
 
 # Evitar eventos duplicados de KEY_POWER durante suspensión/reanudación

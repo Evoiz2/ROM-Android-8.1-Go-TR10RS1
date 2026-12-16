@@ -46,6 +46,11 @@ WebViewShell
 Terminal
 Term
 AndroidTerm
+AndroidTerminal
+TerminalEmulator
+JackpalTerm
+Development
+DevTools
 TSCalibration2
 TSCalibration
 Camera2
