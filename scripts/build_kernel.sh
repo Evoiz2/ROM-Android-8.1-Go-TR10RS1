@@ -425,21 +425,32 @@ if "TR10RS1_BYT_DWC3_HS" not in s6:
     open(p6, "w", encoding="utf-8", newline="\n").write(s6)
     print("Patched drivers/usb/dwc3/dwc3-pci.c for Bay Trail ULPI high-speed, dis_u2_susphy & resume refclk")
 
-# 7) Wi-Fi RTL8723BS stability: disable IPS / LPS defaults, block cfg80211 runtime PS override & LPS_Enter
+# 7) Wi-Fi RTL8723BS stability: disable IPS / LPS / 1T1R antenna diversity / internal roaming,
+#    fix post-suspend fake netif_carrier_on so wpa_supplicant auto-reconnects cleanly, and block cfg80211 PS/LPS_Enter
 p7 = "drivers/staging/rtl8723bs/os_dep/os_intfs.c"
 s7 = open(p7, "r", encoding="utf-8").read()
-if "rtw_ips_mode = IPS_NONE" not in s7:
+if "TR10RS1_WIFI_RESUME_FIX" not in s7:
     repls = [
         ("static int rtw_power_mgnt = 1;", "static int rtw_power_mgnt = 0;"),
         ("static int rtw_ips_mode = IPS_NORMAL;", "static int rtw_ips_mode = IPS_NONE;"),
         ("static int rtw_smart_ps = 2;", "static int rtw_smart_ps = 0;"),
+        ("static int rtw_antdiv_cfg = 1;", "static int rtw_antdiv_cfg = 0;"),
+        ("static int rtw_hwpdn_mode = 2;", "static int rtw_hwpdn_mode = 0;"),
         ("static int rtw_hwpwrp_detect = 1;", "static int rtw_hwpwrp_detect = 0;"),
+        ("static uint rtw_max_roaming_times = 2;", "static uint rtw_max_roaming_times = 0;"),
+        (
+            "\tnetif_device_attach(pnetdev);\n\tnetif_carrier_on(pnetdev);",
+            "\t/* TR10RS1_WIFI_RESUME_FIX: do not fake carrier_on after suspend disassoc; notify wpa_supplicant */\n"
+            "\tnetif_device_attach(pnetdev);\n"
+            "\tnetif_carrier_off(pnetdev);\n"
+            "\trtw_indicate_disconnect(padapter);",
+        ),
     ]
     for old, new in repls:
         assert old in s7, f"os_intfs.c needle not found: {old}"
         s7 = s7.replace(old, new, 1)
     open(p7, "w", encoding="utf-8", newline="\n").write(s7)
-    print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c to disable IPS/LPS drops")
+    print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c (no IPS/LPS/antdiv/roam + clean resume reconnect)")
 
 p7b = "drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c"
 s7b = open(p7b, "r", encoding="utf-8").read()
@@ -613,21 +624,100 @@ if "TR10RS1_USB_OTG_MUX" not in s8:
     )
     assert en8_old in s8, "extcon-axp288.c probe enable needle not found"
     s8 = s8.replace(en8_old, en8_new, 1)
-    open(p8, "w", encoding="utf-8", newline="\n").write(s8)
-    print("Patched drivers/extcon/extcon-axp288.c for TR10RS1 USB D+/D- MUX (SUS GPIO 1)")
 
-# 9) TI TUSB1210 ULPI PHY: fix upstream 4.19 uninitialized stack variable 'val' corrupting reg 0x80 (DP/DM polarity)
-#    and apply TR10RS1 factory eye diagram tuning (0x6f) confirmed from Android 6.0 vmlinux
+    drv8_old = (
+        "static struct platform_driver axp288_extcon_driver = {\n"
+        "\t.probe = axp288_extcon_probe,\n"
+        "\t.id_table = axp288_extcon_table,\n"
+        "\t.driver = {\n"
+        "\t\t.name = \"axp288_extcon\",\n"
+        "\t},\n"
+        "};"
+    )
+    drv8_new = (
+        "static int __maybe_unused axp288_extcon_resume(struct device *dev)\n"
+        "{\n"
+        "\tstruct axp288_extcon_info *info = dev_get_drvdata(dev);\n\n"
+        "\tif (info && info->otg_mux) {\n"
+        "\t\tinfo->previous_cable = EXTCON_NONE;\n"
+        "\t\tschedule_delayed_work(&info->mux_check_work, msecs_to_jiffies(300));\n"
+        "\t}\n"
+        "\treturn 0;\n"
+        "}\n\n"
+        "static SIMPLE_DEV_PM_OPS(axp288_extcon_pm_ops, NULL, axp288_extcon_resume);\n\n"
+        "static struct platform_driver axp288_extcon_driver = {\n"
+        "\t.probe = axp288_extcon_probe,\n"
+        "\t.id_table = axp288_extcon_table,\n"
+        "\t.driver = {\n"
+        "\t\t.name = \"axp288_extcon\",\n"
+        "\t\t.pm = &axp288_extcon_pm_ops,\n"
+        "\t},\n"
+        "};"
+    )
+    assert drv8_old in s8, "extcon-axp288.c platform_driver needle not found"
+    s8 = s8.replace(drv8_old, drv8_new, 1)
+    open(p8, "w", encoding="utf-8", newline="\n").write(s8)
+    print("Patched drivers/extcon/extcon-axp288.c for TR10RS1 USB D+/D- MUX + resume restore")
+
+# 9) TI TUSB1210 ULPI PHY:
+#    - Fix upstream 4.19 uninitialized stack variable 'val' corrupting reg 0x80 (DP/DM polarity)
+#    - Apply TR10RS1 factory eye diagram tuning (0x6f) confirmed from Android 6.0 vmlinux
+#    - Keep PHY reset/cs asserted across s2idle suspend on TR10RS1 so dwc3_core_soft_reset() on resume
+#      always has a live 60 MHz ULPI clock (prevents USB dying after auto-suspend!)
 p9 = "drivers/phy/ti/phy-tusb1210.c"
 s9 = open(p9, "r", encoding="utf-8").read()
 if "TR10RS1_TUSB1210_INIT_VAL" not in s9:
     inc9_old = "#include <linux/phy/ulpi_phy.h>\n"
     inc9_new = (
         "#include <linux/phy/ulpi_phy.h>\n"
+        "#include <linux/delay.h>\n"
         "#include <linux/dmi.h>\n"
     )
     assert inc9_old in s9, "phy-tusb1210.c ulpi_phy.h needle not found"
     s9 = s9.replace(inc9_old, inc9_new, 1)
+
+    st9_old = "\tu8 vendor_specific2;\n};"
+    st9_new = "\tu8 vendor_specific2;\n\tbool is_tr10rs1;\n};"
+    assert st9_old in s9, "phy-tusb1210.c struct tusb1210 needle not found"
+    s9 = s9.replace(st9_old, st9_new, 1)
+
+    pwr9_old = (
+        "\tgpiod_set_value_cansleep(tusb->gpio_reset, 1);\n"
+        "\tgpiod_set_value_cansleep(tusb->gpio_cs, 1);\n\n"
+        "\t/* Restore the optional eye diagram optimization value */"
+    )
+    pwr9_new = (
+        "\tgpiod_set_value_cansleep(tusb->gpio_reset, 1);\n"
+        "\tgpiod_set_value_cansleep(tusb->gpio_cs, 1);\n"
+        "\tif (tusb->is_tr10rs1)\n"
+        "\t\tusleep_range(5000, 10000);\n\n"
+        "\t/* Restore the optional eye diagram optimization value */"
+    )
+    assert pwr9_old in s9, "phy-tusb1210.c tusb1210_power_on needle not found"
+    s9 = s9.replace(pwr9_old, pwr9_new, 1)
+
+    off9_old = (
+        "static int tusb1210_power_off(struct phy *phy)\n"
+        "{\n"
+        "\tstruct tusb1210 *tusb = phy_get_drvdata(phy);\n\n"
+        "\tgpiod_set_value_cansleep(tusb->gpio_reset, 0);\n"
+        "\tgpiod_set_value_cansleep(tusb->gpio_cs, 0);\n\n"
+        "\treturn 0;\n"
+        "}"
+    )
+    off9_new = (
+        "static int tusb1210_power_off(struct phy *phy)\n"
+        "{\n"
+        "\tstruct tusb1210 *tusb = phy_get_drvdata(phy);\n\n"
+        "\tif (tusb->is_tr10rs1)\n"
+        "\t\treturn 0;\n\n"
+        "\tgpiod_set_value_cansleep(tusb->gpio_reset, 0);\n"
+        "\tgpiod_set_value_cansleep(tusb->gpio_cs, 0);\n\n"
+        "\treturn 0;\n"
+        "}"
+    )
+    assert off9_old in s9, "phy-tusb1210.c tusb1210_power_off needle not found"
+    s9 = s9.replace(off9_old, off9_new, 1)
 
     tusb_old = (
         "\tstruct tusb1210 *tusb;\n"
@@ -661,13 +751,16 @@ if "TR10RS1_TUSB1210_INIT_VAL" not in s9:
         "\t/* DP/DM swap control */\n"
         "\tif (!device_property_read_u8(&ulpi->dev, \"datapolarity\", &val))\n"
         "\t\treg |= val << TUSB1210_VENDOR_SPECIFIC2_DP_SHIFT;\n\n"
-        "\tif (!reg && dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\"))\n"
-        "\t\treg = 0x6f;"
+        "\tif (dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\")) {\n"
+        "\t\ttusb->is_tr10rs1 = true;\n"
+        "\t\tif (!reg)\n"
+        "\t\t\treg = 0x6f;\n"
+        "\t}"
     )
     assert tusb_props_old in s9, "phy-tusb1210.c props needle not found"
     s9 = s9.replace(tusb_props_old, tusb_props_new, 1)
     open(p9, "w", encoding="utf-8", newline="\n").write(s9)
-    print("Patched drivers/phy/ti/phy-tusb1210.c (init val=0 + TR10RS1 0x6f eye tuning)")
+    print("Patched drivers/phy/ti/phy-tusb1210.c (init val=0 + 0x6f eye tuning + keep PHY alive on suspend)")
 
 # 10) Bay Trail SDIO host (INT33BB / 80860F14:02): disable SDHCI_ACPI_RUNTIME_PM & MMC_CAP_POWER_OFF_CARD
 #     so ACPI _PS3 never cuts GPO2.WFD3 (SUS GPIO 22) power to RTL8723BS Wi-Fi chip mid-session
@@ -714,6 +807,61 @@ if "TR10RS1_SDIO_KEEP_POWER" not in s11:
     s11 = s11.replace(susp_old, susp_new, 1)
     open(p11, "w", encoding="utf-8", newline="\n").write(s11)
     print("Patched drivers/staging/rtl8723bs/os_dep/sdio_intf.c for MMC_PM_KEEP_POWER on suspend")
+
+# 12) AXP288 power button (axp20x-pek): enable wakeup on BOTH press (irq_dbf) and release (irq_dbr),
+#     and stop swallowing AXP288_IRQ_POKN in resume_noirq so Android wakes the screen on the first Power tap!
+p12 = "drivers/input/misc/axp20x-pek.c"
+s12 = open(p12, "r", encoding="utf-8").read()
+if "TR10RS1_ANDROID_PEK_WAKE" not in s12:
+    wake_old = (
+        "\tif (axp20x_pek->axp20x->variant == AXP288_ID)\n"
+        "\t\tenable_irq_wake(axp20x_pek->irq_dbr);"
+    )
+    wake_new = (
+        "\t/* TR10RS1_ANDROID_PEK_WAKE: wake SoC on Power press & release */\n"
+        "\tif (axp20x_pek->axp20x->variant == AXP288_ID) {\n"
+        "\t\tenable_irq_wake(axp20x_pek->irq_dbf);\n"
+        "\t\tenable_irq_wake(axp20x_pek->irq_dbr);\n"
+        "\t}"
+    )
+    assert wake_old in s12, "axp20x-pek.c enable_irq_wake needle not found"
+    s12 = s12.replace(wake_old, wake_new, 1)
+
+    clr_old = (
+        "\tregmap_write(axp20x_pek->axp20x->regmap,\n"
+        "\t\t     AXP20X_IRQ1_STATE + AXP288_IRQ_POKN / 8,\n"
+        "\t\t     BIT(AXP288_IRQ_POKN % 8));"
+    )
+    clr_new = "\t/* Android requires KEY_POWER press+release to wake the display after s2idle */"
+    assert clr_old in s12, "axp20x-pek.c resume_noirq POKN clear needle not found"
+    s12 = s12.replace(clr_old, clr_new, 1)
+    open(p12, "w", encoding="utf-8", newline="\n").write(s12)
+    print("Patched drivers/input/misc/axp20x-pek.c for Android s2idle Power-button wake")
+
+# 13) Intel iTCO watchdog: always halt TCO during suspend and reload/ping on resume
+#     (prevents hardware TCO reboots during rapid sleep/wake cycles)
+p13 = "drivers/watchdog/iTCO_wdt.c"
+s13 = open(p13, "r", encoding="utf-8").read()
+if "TR10RS1_TCO_PM_SAFE" not in s13:
+    ns_old = "\treturn acpi_target_system_state() == ACPI_STATE_S0;"
+    ns_new = "\treturn true; /* TR10RS1_TCO_PM_SAFE */"
+    assert ns_old in s13, "iTCO_wdt.c need_suspend needle not found"
+    s13 = s13.replace(ns_old, ns_new, 1)
+
+    res_old = (
+        "\tif (p->suspended)\n"
+        "\t\tiTCO_wdt_start(&p->wddev);"
+    )
+    res_new = (
+        "\tif (p->suspended) {\n"
+        "\t\tiTCO_wdt_start(&p->wddev);\n"
+        "\t\tiTCO_wdt_ping(&p->wddev);\n"
+        "\t}"
+    )
+    assert res_old in s13, "iTCO_wdt.c resume_noirq needle not found"
+    s13 = s13.replace(res_old, res_new, 1)
+    open(p13, "w", encoding="utf-8", newline="\n").write(s13)
+    print("Patched drivers/watchdog/iTCO_wdt.c for safe suspend/resume TCO reload")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."

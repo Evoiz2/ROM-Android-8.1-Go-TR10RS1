@@ -15,10 +15,10 @@ ro.carrier=wifi-only
 ro.radio.noril=yes
 ro.setupwizard.mode=DISABLED
 
-# --- Perfil oficial Android Go + LMKD (menos agresivo para no vaciar Recientes) ---
-ro.config.low_ram=true
-# Evita bug de TaskStackLowRamLayoutAlgorithm (stackScroll=-4.0 oculta 1 app al volver de Inicio)
-ro.recents.grid=true
+# --- Perfil optimizado 1 GB RAM (ZRAM LZ4 + LMKD + límites Go) ---
+# ro.config.low_ram=false evita TaskStackLowRamLayoutAlgorithm (bug 1-app / sin deslizar en Recientes)
+# manteniendo activas todas las optimizaciones de memoria Go (heap, LMK, ZRAM, bg_apps_limit, sin GApps)
+ro.config.low_ram=false
 ro.lmk.critical_upgrade=true
 ro.lmk.upgrade_pressure=60
 ro.lmk.downgrade_pressure=100

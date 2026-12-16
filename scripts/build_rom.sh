@@ -241,7 +241,9 @@ else
   sudo cpio -idmu --no-absolute-filenames < "$WORK_DIR/iso/ramdisk.img" >/dev/null 2>&1
 fi
 
-sudo mkdir -p ./factory ./config ./logs ./sbin
+sudo mkdir -p ./factory ./config ./logs ./sbin ./res/images/charger
+sudo cp "$ROOT_DIR/system_mods/res/images/charger/"*.png ./res/images/charger/
+sudo chmod 0644 ./res/images/charger/*.png
 sudo cp "$ROOT_DIR/system_mods/fstab.TR10RS1_1" ./fstab.TR10RS1_1
 sudo chmod 0640 ./fstab.TR10RS1_1
 sudo cp "$ROOT_DIR/system_mods/init.tr10rs1_go.rc" ./init.tr10rs1_go.rc

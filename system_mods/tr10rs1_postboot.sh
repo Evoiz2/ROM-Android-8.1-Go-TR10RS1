@@ -51,8 +51,9 @@ if [ -n "$UDC" ]; then
     fi
 fi
 
-# Reasegurar ADB TCP 5555 + USB
+# Reasegurar ADB TCP 5555 + USB y desactivar power_save de Wi-Fi
 setprop service.adb.tcp.port 5555
+iw dev wlan0 set power_save off 2>/dev/null || true
 
 # Reaplicar rutas ALSA bytcr-rt5640 (SSP0/modem_out -> AIF1 -> Stereo Speaker + HP path)
 if [ -r /proc/asound/card0/id ] && [ "$(cat /proc/asound/card0/id)" = "bytcrrt5640" ]; then

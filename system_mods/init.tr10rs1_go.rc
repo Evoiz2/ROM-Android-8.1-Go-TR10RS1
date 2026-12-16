@@ -1,9 +1,22 @@
 # Overrides de hardware y optimización Android 8.1 Go para Canaima TR10RS1 (Kernel 4.19)
 
-# Alimenta /dev/watchdog (Intel Bay Trail iTCO_wdt armado por la BIOS a ~30s).
-service watchdogd /sbin/watchdogd 10 20
+# Alimenta /dev/watchdog (Intel Bay Trail iTCO_wdt armado por la BIOS; margen 40s seguro para suspensión).
+service watchdogd /sbin/watchdogd 10 40
     class core
     seclabel u:r:watchdogd:s0
+
+# Modo de carga con tablet apagada (androidboot.mode=charger -> /sbin/charger + /res/images/charger/*.png)
+service charger /charger
+    class charger
+    user root
+    group root system wakelock
+    seclabel u:r:healthd:s0
+
+on charger
+    chown system system /sys/class/backlight/intel_backlight/brightness
+    chmod 0664 /sys/class/backlight/intel_backlight/brightness
+    start watchdogd
+    class_start charger
 
 service tr10rs1_postboot /system/bin/sh /sbin/tr10rs1_postboot.sh
     class main
