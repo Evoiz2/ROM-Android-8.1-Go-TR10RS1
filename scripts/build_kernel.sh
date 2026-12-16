@@ -365,23 +365,13 @@ if "TR10RS1_EXT_HP_JACK" not in s5:
     open(p5, "w", encoding="utf-8", newline="\n").write(s5)
     print("Patched sound/soc/intel/boards/bytcr_rt5640.c for TR10RS1 SSP0-AIF1 + SUS GPIO 27 jack")
 
-# 6) USB Dual-Role DWC3 PCI (8086:0f37 + TI TUSB1210 ULPI PHY):
+# 6) USB Peripheral DWC3 PCI (8086:0f37 + TI TUSB1210 ULPI PHY):
 #    - Fix swapped platform_bytcr_gpios (INT33FC:00 pin 54 = cs, INT33FC:02 pin 14 = reset; upstream 62e3f0afe246)
-#    - Enable dr_mode="otg" (Device for PC ADB/MTP + Host for Micro-USB keyboard/OTG via axp288_extcon EXTCON_USB_HOST)
-#    - Defer dwc3_pci_probe on TR10RS1 until axp288_extcon is registered so dwc3.0.auto probes once cleanly
+#    - Keep dr_mode="peripheral" (TR10RS1 OTG Host uses 0000:00:14.0 xhci_hcd via SUS GPIO 1 = 0, proven live on 6.0)
 #    - Force USB 2.0 high-speed, disable SUSPHY, and re-enable Bay Trail ULPI refclock on resume
 p6 = "drivers/usb/dwc3/dwc3-pci.c"
 s6 = open(p6, "r", encoding="utf-8").read()
-if "TR10RS1_BYT_DWC3_OTG" not in s6:
-    inc6_old = "#include <linux/delay.h>\n"
-    inc6_new = (
-        "#include <linux/delay.h>\n"
-        "#include <linux/dmi.h>\n"
-        "#include <linux/extcon.h>\n"
-    )
-    assert inc6_old in s6, "dwc3-pci.c delay.h needle not found"
-    s6 = s6.replace(inc6_old, inc6_new, 1)
-
+if "TR10RS1_BYT_DWC3_ULPI" not in s6:
     gpio_old = (
         "\t\tGPIO_LOOKUP(\"INT33FC:00\", 54, \"reset\", GPIO_ACTIVE_HIGH),\n"
         "\t\tGPIO_LOOKUP(\"INT33FC:02\", 14, \"cs\", GPIO_ACTIVE_HIGH),"
@@ -401,9 +391,9 @@ if "TR10RS1_BYT_DWC3_OTG" not in s6:
         "};"
     )
     dwc_new = (
-        "/* TR10RS1_BYT_DWC3_OTG: Bay Trail DWC3 + TI TUSB1210 ULPI PHY (Dual-Role Device + OTG Host) */\n"
+        "/* TR10RS1_BYT_DWC3_ULPI: Bay Trail DWC3 + TI TUSB1210 ULPI PHY (USB 2.0 peripheral for PC ADB/MTP) */\n"
         "static const struct property_entry dwc3_pci_intel_properties[] = {\n"
-        "\tPROPERTY_ENTRY_STRING(\"dr_mode\", \"otg\"),\n"
+        "\tPROPERTY_ENTRY_STRING(\"dr_mode\", \"peripheral\"),\n"
         "\tPROPERTY_ENTRY_STRING(\"maximum-speed\", \"high-speed\"),\n"
         "\tPROPERTY_ENTRY_BOOL(\"snps,dis_u2_susphy_quirk\"),\n"
         "\tPROPERTY_ENTRY_BOOL(\"snps,dis_u3_susphy_quirk\"),\n"
@@ -413,22 +403,6 @@ if "TR10RS1_BYT_DWC3_OTG" not in s6:
     )
     assert dwc_old in s6, "dwc3-pci.c dwc3_pci_intel_properties needle not found"
     s6 = s6.replace(dwc_old, dwc_new, 1)
-
-    prb6_old = (
-        "\tret = pcim_enable_device(pci);\n"
-        "\tif (ret) {"
-    )
-    prb6_new = (
-        "\tif (pci->vendor == PCI_VENDOR_ID_INTEL &&\n"
-        "\t    pci->device == PCI_DEVICE_ID_INTEL_BYT &&\n"
-        "\t    dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\") &&\n"
-        "\t    !extcon_get_extcon_dev(\"axp288_extcon\"))\n"
-        "\t\treturn -EPROBE_DEFER;\n\n"
-        "\tret = pcim_enable_device(pci);\n"
-        "\tif (ret) {"
-    )
-    assert prb6_old in s6, "dwc3-pci.c probe pcim_enable_device needle not found"
-    s6 = s6.replace(prb6_old, prb6_new, 1)
 
     dwc_res_old = (
         "static int dwc3_pci_resume(struct device *dev)\n"
@@ -450,7 +424,7 @@ if "TR10RS1_BYT_DWC3_OTG" not in s6:
     assert dwc_res_old in s6, "dwc3-pci.c dwc3_pci_resume needle not found"
     s6 = s6.replace(dwc_res_old, dwc_res_new, 1)
     open(p6, "w", encoding="utf-8", newline="\n").write(s6)
-    print("Patched drivers/usb/dwc3/dwc3-pci.c for Bay Trail Dual-Role OTG, ULPI HS & resume refclk")
+    print("Patched drivers/usb/dwc3/dwc3-pci.c for Bay Trail peripheral ULPI HS & resume refclk")
 
 # 7) Wi-Fi RTL8723BS stability: disable IPS / LPS / 1T1R antenna diversity / internal roaming,
 #    fix post-suspend fake netif_carrier_on so wpa_supplicant auto-reconnects cleanly, and block cfg80211 PS/LPS_Enter
@@ -515,11 +489,13 @@ if "TR10RS1_NO_LPS_ENTER" not in s7c:
     open(p7c, "w", encoding="utf-8", newline="\n").write(s7c)
     print("Patched drivers/staging/rtl8723bs/core/rtw_pwrctrl.c to bypass LPS_Enter")
 
-# 8) TR10RS1 Micro-USB Dual-Role (Device + OTG Host) in extcon-axp288.c (exact hardware pins from stock Android 6.0):
-#    - SUS GPIO 1  (INT33FC:02 pin 1):  D+/D- physical analog MUX (0=AXP288 PMIC BC1.2, 1=Bay Trail TUSB1210/DWC3)
-#    - SUS GPIO 18 (INT33FC:02 pin 18): OTG ID pin 'dwc-gpio-id' (1=Device/idle, 0=OTG Host/Micro-USB keyboard)
+# 8) TR10RS1 Micro-USB Dual-Role (PC Device on DWC3 + OTG Host on 0000:00:14.0 xhci_hcd) in extcon-axp288.c:
+#    Hardware proven LIVE on stock Android 6.0:
+#    - SUS GPIO 1  (INT33FC:02 pin 1):  D+/D- physical analog MUX (0=xHCI 00:14.0 + PMIC BC1.2, 1=DWC3 00:16.0/TUSB1210)
+#    - SUS GPIO 18 (INT33FC:02 pin 18): OTG ID pin (1=Device/idle, 0=OTG Host/Micro-USB keyboard)
 #    - NCORE GPIO 15 (INT33FC:01 pin 15): 5V OTG VBUS boost enable (0=OFF, 1=ON)
 #    - AXP288 reg 0x30 bit 7 (AXP20X_VBUS_IPSOUT_MGMT): disable VBUS->IPSOUT path while driving 5V OTG boost
+#    - Safety belt: non-EPROBE_DEFER GPIO errors only warn & disable OTG, NEVER breaking AXP288 charging/PC USB!
 p8 = "drivers/extcon/extcon-axp288.c"
 s8 = open(p8, "r", encoding="utf-8").read()
 if "TR10RS1_USB_OTG_HOST" not in s8:
@@ -650,17 +626,18 @@ if "TR10RS1_USB_OTG_HOST" not in s8:
         "\t\t\tpm_relax(info->dev);\n"
         "\t\t\t/* Disable AXP288 VBUS->IPSOUT path BEFORE turning on 5V OTG boost */\n"
         "\t\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), BIT(7));\n"
+        "\t\t\t/* SUS GPIO 1 = 0 routes Micro-USB D+/D- to 0000:00:14.0 xhci_hcd (proven live on 6.0) */\n"
         "\t\t\tif (info->otg_mux)\n"
-        "\t\t\t\tgpiod_set_value_cansleep(info->otg_mux, 1);\n"
+        "\t\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
         "\t\t\tif (info->otg_vbus)\n"
         "\t\t\t\tgpiod_set_value_cansleep(info->otg_vbus, 1);\n"
         "\t\t\tusleep_range(15000, 20000);\n"
         "\t\t\textcon_set_state_sync(info->edev, EXTCON_USB_HOST, true);\n"
-        "\t\t\tdev_info(info->dev, \"TR10RS1: OTG Host attached (SUS18=0) -> IPSOUT off, MUX=SoC, 5V VBUS ON\\n\");\n"
+        "\t\t\tdev_info(info->dev, \"TR10RS1: OTG Host attached (SUS18=0) -> IPSOUT off, MUX=0 (xHCI), 5V VBUS ON\\n\");\n"
         "\t\t} else {\n"
         "\t\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), BIT(7));\n"
         "\t\t\tif (info->otg_mux)\n"
-        "\t\t\t\tgpiod_set_value_cansleep(info->otg_mux, 1);\n"
+        "\t\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
         "\t\t\tif (info->otg_vbus)\n"
         "\t\t\t\tgpiod_set_value_cansleep(info->otg_vbus, 1);\n"
         "\t\t}\n"
@@ -729,17 +706,30 @@ if "TR10RS1_USB_OTG_HOST" not in s8:
         "\t\t\ttr10rs1_usb_mux_table_added = true;\n"
         "\t\t}\n"
         "\t\tinfo->otg_mux = devm_gpiod_get_optional(dev, \"otg-mux\", GPIOD_OUT_LOW);\n"
-        "\t\tif (IS_ERR(info->otg_mux))\n"
-        "\t\t\treturn PTR_ERR(info->otg_mux);\n"
+        "\t\tif (IS_ERR(info->otg_mux)) {\n"
+        "\t\t\tif (PTR_ERR(info->otg_mux) == -EPROBE_DEFER)\n"
+        "\t\t\t\treturn -EPROBE_DEFER;\n"
+        "\t\t\tdev_warn(dev, \"TR10RS1: otg-mux (SUS1) unavailable (%ld), continuing\\n\", PTR_ERR(info->otg_mux));\n"
+        "\t\t\tinfo->otg_mux = NULL;\n"
+        "\t\t}\n"
         "\t\tinfo->otg_id = devm_gpiod_get_optional(dev, \"otg-id\", GPIOD_IN);\n"
-        "\t\tif (IS_ERR(info->otg_id))\n"
-        "\t\t\treturn PTR_ERR(info->otg_id);\n"
+        "\t\tif (IS_ERR(info->otg_id)) {\n"
+        "\t\t\tif (PTR_ERR(info->otg_id) == -EPROBE_DEFER)\n"
+        "\t\t\t\treturn -EPROBE_DEFER;\n"
+        "\t\t\tdev_warn(dev, \"TR10RS1: otg-id (SUS18) unavailable (%ld), continuing without OTG Host\\n\", PTR_ERR(info->otg_id));\n"
+        "\t\t\tinfo->otg_id = NULL;\n"
+        "\t\t}\n"
         "\t\tinfo->otg_vbus = devm_gpiod_get_optional(dev, \"otg-vbus\", GPIOD_OUT_LOW);\n"
-        "\t\tif (IS_ERR(info->otg_vbus))\n"
-        "\t\t\treturn PTR_ERR(info->otg_vbus);\n"
+        "\t\tif (IS_ERR(info->otg_vbus)) {\n"
+        "\t\t\tif (PTR_ERR(info->otg_vbus) == -EPROBE_DEFER)\n"
+        "\t\t\t\treturn -EPROBE_DEFER;\n"
+        "\t\t\tdev_warn(dev, \"TR10RS1: otg-vbus (NCORE15) unavailable (%ld), continuing without 5V boost\\n\", PTR_ERR(info->otg_vbus));\n"
+        "\t\t\tinfo->otg_vbus = NULL;\n"
+        "\t\t}\n"
         "\t\tif (info->otg_mux) {\n"
         "\t\t\tdevice_init_wakeup(dev, true);\n"
-        "\t\t\tdev_info(dev, \"TR10RS1: claimed USB MUX (SUS1), OTG ID (SUS18), 5V VBUS (NCORE15)\\n\");\n"
+        "\t\t\tdev_info(dev, \"TR10RS1: USB MUX (SUS1) ok, OTG ID (SUS18)=%s, 5V VBUS (NCORE15)=%s\\n\",\n"
+        "\t\t\t\t info->otg_id ? \"ok\" : \"none\", info->otg_vbus ? \"ok\" : \"none\");\n"
         "\t\t}\n"
         "\t}\n\n"
         "\tinfo->vbus_attach = axp288_get_vbus_attach(info);\n\n"
@@ -1056,34 +1046,59 @@ if "TR10RS1_ACCEL_IRQ_FALLBACK" not in s14:
     open(p14, "w", encoding="utf-8", newline="\n").write(s14)
     print("Patched drivers/iio/accel/bmc150-accel-core.c for polled IIO fallback (restores auto-rotation)")
 
-# 15) DesignWare USB3 DRD (drivers/usb/dwc3/drd.c):
-#     Bind Bay Trail DWC3 dual-role to axp288_extcon (EXTCON_USB_HOST) on TR10RS1 ACPI x86 (no OF node)
-p15 = "drivers/usb/dwc3/drd.c"
+# 15) ACPI GPIO events (drivers/gpio/gpiolib-acpi.c):
+#     TR10RS1 DSDT _AEI registers bogus _E12 on INT33FC:02 pin 18 (SUS GPIO 18) for nonexistent I2C1BATC;
+#     skip it so SUS GPIO 18 stays free for extcon-axp288 Micro-USB OTG ID detection (fixes -EBUSY on axp288_extcon!)
+p15 = "drivers/gpio/gpiolib-acpi.c"
 s15 = open(p15, "r", encoding="utf-8").read()
-if "TR10RS1_DWC3_DRD_EXTCON" not in s15:
-    inc15_old = "#include <linux/extcon.h>\n"
-    inc15_new = (
-        "#include <linux/extcon.h>\n"
-        "#include <linux/dmi.h>\n"
+if "TR10RS1_SKIP_AEI_SUS18" not in s15:
+    aei15_old = (
+        "\thandle = ACPI_HANDLE(chip->parent);\n"
+        "\tpin = agpio->pin_table[0];\n"
     )
-    assert inc15_old in s15, "dwc3/drd.c extcon.h needle not found"
-    s15 = s15.replace(inc15_old, inc15_new, 1)
-
-    ext15_old = "\tif (of_property_read_bool(dev->of_node, \"extcon\"))"
-    ext15_new = (
-        "\t/* TR10RS1_DWC3_DRD_EXTCON: use axp288_extcon EXTCON_USB_HOST on ACPI Bay Trail */\n"
-        "\tif (!dev->of_node && dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\")) {\n"
-        "\t\tedev = extcon_get_extcon_dev(\"axp288_extcon\");\n"
-        "\t\tif (!edev)\n"
-        "\t\t\treturn ERR_PTR(-EPROBE_DEFER);\n"
-        "\t\treturn edev;\n"
-        "\t}\n\n"
-        "\tif (of_property_read_bool(dev->of_node, \"extcon\"))"
+    aei15_new = (
+        "\thandle = ACPI_HANDLE(chip->parent);\n"
+        "\tpin = agpio->pin_table[0];\n\n"
+        "\t/* TR10RS1_SKIP_AEI_SUS18: DSDT _E12 on INT33FC:02 pin 18 is physically OTG ID */\n"
+        "\tif (pin == 18 && chip->label && !strcmp(chip->label, \"INT33FC:02\") &&\n"
+        "\t    dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\")) {\n"
+        "\t\tdev_info(chip->parent,\n"
+        "\t\t\t \"TR10RS1: skipping ACPI _AEI event on %s pin %d (OTG ID)\\n\",\n"
+        "\t\t\t chip->label, pin);\n"
+        "\t\treturn AE_OK;\n"
+        "\t}\n"
     )
-    assert ext15_old in s15, "dwc3/drd.c dwc3_get_extcon needle not found"
-    s15 = s15.replace(ext15_old, ext15_new, 1)
+    assert aei15_old in s15, "gpiolib-acpi.c acpi_gpiochip_alloc_event needle not found"
+    s15 = s15.replace(aei15_old, aei15_new, 1)
     open(p15, "w", encoding="utf-8", newline="\n").write(s15)
-    print("Patched drivers/usb/dwc3/drd.c to bind TR10RS1 dual-role to axp288_extcon")
+    print("Patched drivers/gpio/gpiolib-acpi.c to free TR10RS1 SUS GPIO 18 (OTG ID) from bogus DSDT _E12")
+
+# 16) Intel Bay Trail UEFI bootloader control (drivers/firmware/efi/efibc.c):
+#     TR10RS1 efilinux.efi reads LoaderEntryOneShot ("fastboot"/"recovery") on EFI warm reset (reboot=efi,warm);
+#     always write LoaderEntryOneShot (do not let LoaderEntryRebootReason failure block it) & map "bootloader" -> "fastboot"
+p16 = "drivers/firmware/efi/efibc.c"
+s16 = open(p16, "r", encoding="utf-8").read()
+if "TR10RS1_EFIBC_FASTBOOT" not in s16:
+    efi_old = (
+        "\tret = efibc_set_variable(\"LoaderEntryRebootReason\", reason);\n"
+        "\tif (ret || !data)\n"
+        "\t\treturn NOTIFY_DONE;\n\n"
+        "\tefibc_set_variable(\"LoaderEntryOneShot\", (char *)data);"
+    )
+    efi_new = (
+        "\t/* TR10RS1_EFIBC_FASTBOOT: always write LoaderEntryOneShot & map bootloader -> fastboot */\n"
+        "\tret = efibc_set_variable(\"LoaderEntryRebootReason\", reason);\n"
+        "\tif (!data)\n"
+        "\t\treturn NOTIFY_DONE;\n\n"
+        "\tif (!strcmp((const char *)data, \"bootloader\"))\n"
+        "\t\tefibc_set_variable(\"LoaderEntryOneShot\", \"fastboot\");\n"
+        "\telse\n"
+        "\t\tefibc_set_variable(\"LoaderEntryOneShot\", (char *)data);"
+    )
+    assert efi_old in s16, "efibc.c LoaderEntryOneShot needle not found"
+    s16 = s16.replace(efi_old, efi_new, 1)
+    open(p16, "w", encoding="utf-8", newline="\n").write(s16)
+    print("Patched drivers/firmware/efi/efibc.c to map bootloader -> fastboot for TR10RS1 Droidboot")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."

@@ -14,7 +14,7 @@ while [ $i -lt 60 ]; do
         settings put global adb_enabled 1
         settings put global development_settings_enabled 1
         settings put global enable_freeform_support 0
-        if [ "$(settings get global tr10rs1_go_init)" != "2" ]; then
+        if [ "$(settings get global tr10rs1_go_init)" != "3" ]; then
             # Escalas > 0 evitan el bug de Recents vacío en Android 8.1 Go manteniendo transiciones rápidas
             settings put global window_animation_scale 0.25
             settings put global transition_animation_scale 0.25
@@ -24,7 +24,9 @@ while [ $i -lt 60 ]; do
             settings put global wifi_networks_available_notification_on 0
             settings put global wifi_sleep_policy 2
             settings put system screen_off_timeout 60000
-            settings put global tr10rs1_go_init 2
+            settings put system accelerometer_rotation 1
+            setprop persist.sys.timezone America/Caracas
+            settings put global tr10rs1_go_init 3
         fi
         break
     fi

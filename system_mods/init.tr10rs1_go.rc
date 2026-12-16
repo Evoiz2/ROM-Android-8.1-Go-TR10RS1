@@ -35,6 +35,7 @@ on early-init
 
 on init
     start watchdogd
+    mount configfs none /sys/kernel/config
 
 on post-fs-data
     swapon_all /fstab.${ro.hardware}
