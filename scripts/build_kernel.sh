@@ -1005,7 +1005,7 @@ if "TR10RS1_TCO_PM_SAFE" not in s13:
     open(p13, "w", encoding="utf-8", newline="\n").write(s13)
     print("Patched drivers/watchdog/iTCO_wdt.c for safe suspend/resume TCO reload")
 
-# 14) Bosch BMA250E accelerometer (bmc150-accel-core.c):
+# 14) Bosch BMA222E accelerometer (bmc150-accel-core.c):
 #     When pinctrl-baytrail refuses the miswired ACPI IRQ on SUS pin 35 (USB_ULPI_DATA3) with -EINVAL,
 #     fall back cleanly to polled IIO mode (data->irq = 0) instead of aborting probe so auto-rotation works!
 p14 = "drivers/iio/accel/bmc150-accel-core.c"

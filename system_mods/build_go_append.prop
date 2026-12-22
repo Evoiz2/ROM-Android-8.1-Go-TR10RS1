@@ -66,9 +66,6 @@ ro.debuggable=1
 persist.sys.usb.config=adb
 persist.sys.nativebridge=1
 
-# --- Acelerómetro Bosch BMA222E (TR10RS1 place_a=6 verificado en Android 6.0) ---
+# --- Acelerómetro Bosch BMA222E (sensors.iio.so ya invierte los 3 ejes; order=102 intercambia X/Y -> place_a=6) ---
 ro.iio.accel.quirks=no-trig
 ro.iio.accel.order=102
-ro.iio.accel.x.opt_scale=-1
-ro.iio.accel.y.opt_scale=-1
-ro.iio.accel.z.opt_scale=-1
