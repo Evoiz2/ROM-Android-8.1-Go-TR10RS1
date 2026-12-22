@@ -25,6 +25,11 @@ fi
 
 echo "[2/5] Configuring Darkmatter Kernel 6.6 LTS x86_64 + TR10RS1 fragment (CC=$CC_WRAPPER)..."
 pushd "$LINUX_DIR" >/dev/null
+# Remove optional missing KernelSU submodule hook in Darkmatter-kernel crimson
+if [ ! -f drivers/kernelsu/Kconfig ]; then
+  sed -i '/drivers\/kernelsu\/Kconfig/d' drivers/Kconfig
+  sed -i '/kernelsu\//d' drivers/Makefile
+fi
 make ARCH=x86_64 CC="$CC_WRAPPER" HOSTCC="$CC_BIN" android-x86_64_defconfig
 ./scripts/kconfig/merge_config.sh -m .config "$ROOT_DIR/kernel/tr10rs1_66.fragment"
 make ARCH=x86_64 CC="$CC_WRAPPER" HOSTCC="$CC_BIN" olddefconfig
