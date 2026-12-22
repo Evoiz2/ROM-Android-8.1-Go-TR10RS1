@@ -40,9 +40,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ runner.os }}-kernel-${{ hashFiles('kernel/**', 'scripts/build_kernel.sh') }}
+          key: ccache-${{ runner.os }}-k66-${{ hashFiles('kernel/**', 'scripts/build_kernel.sh') }}
           restore-keys: |
-            ccache-${{ runner.os }}-kernel-
+            ccache-${{ runner.os }}-k66-
 
       - name: Configure ccache
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '') }}
@@ -54,15 +54,15 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '' }}
         uses: actions/download-artifact@v4
         with:
-          name: tr10rs1-kernel-4.19
+          name: tr10rs1-kernel-6.6
           path: out/kernel_out
           run-id: ${{ inputs.kernel_artifact_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build Kernel 4.19 + ACPI SSDT (if not reused)
+      - name: Build Kernel 6.6 LTS + ACPI SSDT (if not reused)
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '') }}
         env:
-          CC_BIN: gcc-10
+          CC_BIN: gcc
           USE_CCACHE: "1"
           CCACHE_COMPRESS: "1"
           CCACHE_BASEDIR: ${{ github.workspace }}
@@ -74,7 +74,7 @@ jobs:
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '') }}
         uses: actions/upload-artifact@v4
         with:
-          name: tr10rs1-kernel-4.19
+          name: tr10rs1-kernel-6.6
           path: out/kernel_out
           retention-days: 7
 

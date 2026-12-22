@@ -339,7 +339,7 @@ rm -rf "$WORK_DIR/vdexExtractor" "$WORK_DIR/vdex_out" "$WORK_DIR/haystack" "$WOR
 
 sudo rm -rf "$KERNEL_OUT/modules/lib/modules/"*/build "$KERNEL_OUT/modules/lib/modules/"*/source
 find "$KERNEL_OUT/modules/lib/modules" -name "*.ko" -exec strip --strip-unneeded {} + 2>/dev/null || true
-sudo rm -rf "$SYS_PREFIX/lib/modules/"4.19*
+sudo rm -rf "$SYS_PREFIX/lib/modules/"4.19* "$SYS_PREFIX/lib/modules/"6.6*
 sudo cp -a "$KERNEL_OUT/modules/lib/modules/"* "$SYS_PREFIX/lib/modules/"
 
 # Preinstall official Android-x86 8.1 Intel Houdini (armeabi-v7a Native Bridge) directly in /system
@@ -587,7 +587,7 @@ mkbootimg \
   --ramdisk_offset 0x01000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr quiet loglevel=0 vt.global_cursor_default=0 console=ttyS0,115200n8 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr mitigations=off quiet loglevel=0 vt.global_cursor_default=0 console=ttyS0,115200n8 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"

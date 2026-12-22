@@ -26,6 +26,7 @@ ro.lmk.downgrade_pressure=100
 ro.lmk.kill_heaviest_task=false
 ro.sys.fw.bg_apps_limit=8
 ro.config.max_starting_bg=4
+ro.sys.sdcardfs=false
 
 # --- ART / Dalvik Heap (1 GB RAM) ---
 dalvik.vm.heapstartsize=8m

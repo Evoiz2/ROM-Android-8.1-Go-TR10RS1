@@ -1,4 +1,4 @@
-name: Build Kernel 4.19 (TR10RS1)
+name: Build Kernel 6.6 LTS (TR10RS1)
 
 on:
   workflow_dispatch:
@@ -29,18 +29,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ runner.os }}-kernel-${{ hashFiles('kernel/**', 'scripts/build_kernel.sh') }}
+          key: ccache-${{ runner.os }}-k66-${{ hashFiles('kernel/**', 'scripts/build_kernel.sh') }}
           restore-keys: |
-            ccache-${{ runner.os }}-kernel-
+            ccache-${{ runner.os }}-k66-
 
       - name: Configure ccache
         run: |
           ccache -M 2G
           ccache -z
 
-      - name: Build Kernel 4.19 + ACPI SSDT (GT9271)
+      - name: Build Kernel 6.6 LTS + ACPI SSDT (GT9271)
         env:
-          CC_BIN: gcc-10
+          CC_BIN: gcc
           USE_CCACHE: "1"
           CCACHE_COMPRESS: "1"
           CCACHE_BASEDIR: ${{ github.workspace }}
@@ -51,6 +51,6 @@ jobs:
       - name: Upload kernel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tr10rs1-kernel-4.19
+          name: tr10rs1-kernel-6.6
           path: out/kernel_out/
           retention-days: 30
