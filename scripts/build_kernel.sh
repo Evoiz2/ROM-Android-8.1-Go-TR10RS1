@@ -16,11 +16,17 @@ fi
 
 CC_BIN="${CC_BIN:-gcc-10}"
 command -v "$CC_BIN" >/dev/null 2>&1 || CC_BIN=gcc
-echo "[2/5] Configuring Android-x86 4.19 x86_64 + TR10RS1 Go fragment (CC=$CC_BIN)..."
+USE_CCACHE="${USE_CCACHE:-1}"
+if [ "$USE_CCACHE" = "1" ] && command -v ccache >/dev/null 2>&1; then
+  CC_WRAPPER="ccache $CC_BIN"
+else
+  CC_WRAPPER="$CC_BIN"
+fi
+echo "[2/5] Configuring Android-x86 4.19 x86_64 + TR10RS1 Go fragment (CC=$CC_WRAPPER)..."
 pushd "$LINUX_DIR" >/dev/null
-make ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" android-x86_64_defconfig
+make ARCH=x86_64 CC="$CC_WRAPPER" HOSTCC="$CC_BIN" android-x86_64_defconfig
 ./scripts/kconfig/merge_config.sh -m .config "$ROOT_DIR/kernel/tr10rs1_81go.fragment"
-make ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" olddefconfig
+make ARCH=x86_64 CC="$CC_WRAPPER" HOSTCC="$CC_BIN" olddefconfig
 
 echo "=== Verifying critical built-in kernel options ==="
 grep -E "^CONFIG_(64BIT|IA32_EMULATION|EFI_STUB|FB_EFI|DRM_I915|PWM_LPSS|BACKLIGHT_PWM|SDCARD_FS|USB_DWC3|USB_DWC3_ULPI|USB_ULPI_BUS|PHY_TUSB1210|USB_CONFIGFS_UEVENT|USB_CONFIGFS_F_FS|ZSMALLOC|ZRAM|TOUCHSCREEN_GOODIX|ACPI_TABLE_UPGRADE|AXP288_FUEL_GAUGE)=" .config || true
@@ -1102,7 +1108,10 @@ if "TR10RS1_EFIBC_FASTBOOT" not in s16:
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
-make -j"$(nproc)" ARCH=x86_64 CC="$CC_BIN" HOSTCC="$CC_BIN" bzImage modules
+make -j"$(nproc)" ARCH=x86_64 CC="$CC_WRAPPER" HOSTCC="$CC_BIN" bzImage modules
+if [ "$USE_CCACHE" = "1" ] && command -v ccache >/dev/null 2>&1; then
+  ccache -s || true
+fi
 
 rm -rf "$OUT_DIR/modules"
 mkdir -p "$OUT_DIR/modules"
