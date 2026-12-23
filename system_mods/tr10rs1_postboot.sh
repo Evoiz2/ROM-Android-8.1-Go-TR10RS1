@@ -7,6 +7,47 @@
 
 stop powerbtnd 2>/dev/null || true
 
+# 1) Activar USB ConfigFS (ADB) INMEDIATAMENTE (antes del loop de settings) con detección dinámica de UDC
+setprop service.adb.tcp.port 5555
+UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+if [ -n "$UDC" ]; then
+    setprop sys.usb.controller "$UDC"
+    setprop sys.usb.configfs 1
+    setprop persist.sys.usb.config adb
+    setprop sys.usb.config adb
+    start adbd 2>/dev/null || true
+    sleep 1
+    if [ -z "$(cat /config/usb_gadget/g1/UDC 2>/dev/null)" ]; then
+        if [ ! -L /config/usb_gadget/g1/configs/b.1/f1 ]; then
+            echo adb > /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration 2>/dev/null || true
+            ln -s /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1 2>/dev/null || true
+        fi
+        echo "$UDC" > /config/usb_gadget/g1/UDC 2>/dev/null || true
+    fi
+fi
+
+# 2) Diagnóstico temporal Fase 1 (Kernel 6.6) en /dev/tty0 a los 12s si Android aún no completó el arranque
+(
+    sleep 12
+    if [ "$(getprop sys.boot_completed)" != "1" ]; then
+        {
+            echo ""
+            echo "=== TR10RS1 6.6 BOOT DIAG (t=12s) ==="
+            echo "K=$(uname -r) UDC=$(ls /sys/class/udc 2>/dev/null | tr '\n' ' ') G1=$(cat /config/usb_gadget/g1/UDC 2>/dev/null)"
+            echo "sf=$(getprop init.svc.surfaceflinger) zyg=$(getprop init.svc.zygote) anim=$(getprop init.svc.bootanim) adbd=$(getprop init.svc.adbd) wdt=$(getprop init.svc.watchdogd)"
+            echo "--- MOUNTS ---"
+            mount | grep -E " /system| /data| /cache| /config" | head -n 6
+            echo "--- DEVS ---"
+            ls -d /dev/dri/* /dev/ashmem /dev/binder /dev/hwbinder /dev/vndbinder /dev/watchdog* 2>&1 | tr '\n' ' '; echo ""
+            echo "--- PROCS ---"
+            ps -A 2>/dev/null | grep -E "surfaceflinger|zygote|servicemanager|hwservicemanager|gralloc|composer|watchdog|adbd|vold" | head -n 10
+            echo "--- LOGCAT ERRORS ---"
+            logcat -d 2>/dev/null | grep -E " E | F |FATAL|surfaceflinger|gralloc|hwcomposer|zygote|binder|ashmem|EGL|drm|i965" | tail -n 22
+            echo "=== END DIAG ==="
+        } > /dev/tty0 2>&1
+    fi
+) &
+
 i=0
 while [ $i -lt 60 ]; do
     if settings put global device_provisioned 1 2>/dev/null; then
@@ -33,26 +74,6 @@ while [ $i -lt 60 ]; do
     sleep 2
     i=$((i + 1))
 done
-
-# Configurar USB ConfigFS (ADB) sin colisionar con init.usb.configfs.rc
-UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
-if [ -n "$UDC" ]; then
-    setprop sys.usb.controller "$UDC"
-    setprop sys.usb.configfs 1
-    if [ "$(getprop sys.usb.config)" != "adb" ]; then
-        setprop persist.sys.usb.config adb
-        setprop sys.usb.config adb
-        sleep 1
-    fi
-    # Fallback solo si init.usb.configfs.rc dejó g1/UDC vacío
-    if [ -z "$(cat /config/usb_gadget/g1/UDC 2>/dev/null)" ]; then
-        if [ ! -L /config/usb_gadget/g1/configs/b.1/f1 ]; then
-            echo adb > /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration 2>/dev/null || true
-            ln -s /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1 2>/dev/null || true
-        fi
-        echo "$UDC" > /config/usb_gadget/g1/UDC 2>/dev/null || true
-    fi
-fi
 
 # Reasegurar ADB TCP 5555 + USB, Intel Houdini (ARMv7) y desactivar power_save de Wi-Fi
 setprop service.adb.tcp.port 5555
