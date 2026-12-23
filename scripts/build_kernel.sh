@@ -973,6 +973,16 @@ if "TR10RS1_EFIBC_FASTBOOT" not in s13:
 #     BIOS hides camera sensors in DSDT; register OV2680 (i2c-2 0x37, CSI port 1, 1 lane, NCORE 17 & 21)
 #     and GC0310 (i2c-2 0x21, CSI port 0, 1 lane, NCORE 16 reset & 22 pwdn), enable AXP288 P28P/P18P,
 #     configure pmc_plt_clk_0/1 at 19.2 MHz, and attach V4L2 software_node graph to PCI 0000:00:03.0.
+p14c = "drivers/platform/x86/x86-android-tablets/core.c"
+s14c = open(p14c, "r", encoding="utf-8").read()
+if "TR10RS1_LATE_INITCALL" not in s14c:
+    c14_old = "module_init(x86_android_tablet_init);"
+    c14_new = "/* TR10RS1_LATE_INITCALL: run after axp288_pmic_acpi and clk-pmc-atom probe */\nlate_initcall_sync(x86_android_tablet_init);"
+    assert c14_old in s14c, "x86-android-tablets/core.c module_init needle not found"
+    s14c = s14c.replace(c14_old, c14_new, 1)
+    open(p14c, "w", encoding="utf-8", newline="\n").write(s14c)
+    print("Patched drivers/platform/x86/x86-android-tablets/core.c (late_initcall_sync)")
+
 p14h = "drivers/platform/x86/x86-android-tablets/x86-android-tablets.h"
 s14h = open(p14h, "r", encoding="utf-8").read()
 if "canaima_tr10rs1_info" not in s14h:
@@ -1231,6 +1241,8 @@ static void __init tr10rs1_setup_pmc_clk(const char *clk_name, const char *dev_i
 \tret = clk_set_rate(clk, 19200000);
 \tif (ret)
 \t\tpr_warn("TR10RS1: failed to set %s to 19.2 MHz (%d)\\n", clk_name, ret);
+\telse
+\t\tpr_info("TR10RS1: %s rate=%lu Hz -> %s\\n", clk_name, clk_get_rate(clk), dev_id);
 \tclk_put(clk);
 
 \tret = clk_add_alias("xvclk", dev_id, clk_name, NULL);
@@ -1242,6 +1254,7 @@ static int __init tr10rs1_init(void)
 {
 \tstruct fwnode_handle *isp_fwnode, *ov_fwnode, *gc_fwnode;
 \tstruct pci_dev *isp_pdev;
+\tunsigned long long p28_sta = 0, p18_sta = 0;
 \tacpi_status status;
 \tint ret;
 
@@ -1252,6 +1265,9 @@ static int __init tr10rs1_init(void)
 \tstatus = acpi_evaluate_object(NULL, "\\\\_SB_.P18P._ON", NULL, NULL);
 \tif (ACPI_FAILURE(status))
 \t\tpr_warn("TR10RS1: \\\\_SB_.P18P._ON failed (%s)\\n", acpi_format_exception(status));
+\tacpi_evaluate_integer(NULL, "\\\\_SB_.P28P._STA", NULL, &p28_sta);
+\tacpi_evaluate_integer(NULL, "\\\\_SB_.P18P._STA", NULL, &p18_sta);
+\tpr_info("TR10RS1: camera rails P28P=%llu P18P=%llu\\n", p28_sta, p18_sta);
 
 \t/* Configure Bay Trail PMC camera clocks (CLK0=rear OV2680, CLK1=front GC0310) to 19.2 MHz */
 \ttr10rs1_setup_pmc_clk("pmc_plt_clk_0", "i2c-ov2680");
@@ -1360,6 +1376,22 @@ if "TR10RS1_OV2680_DUAL_GPIO" not in s15:
     )
     assert pu15_old in s15, "ov2680.c power_up/down needle not found"
     s15 = s15.replace(pu15_old, pu15_new, 1)
+
+    clk15_old = (
+        "\tret = clk_prepare_enable(sensor->xvclk);\n"
+        "\tif (ret < 0)\n"
+        "\t\tgoto err_disable_regulators;\n\n"
+        "\treturn 0;"
+    )
+    clk15_new = (
+        "\tret = clk_prepare_enable(sensor->xvclk);\n"
+        "\tif (ret < 0)\n"
+        "\t\tgoto err_disable_regulators;\n\n"
+        "\tusleep_range(2000, 3000);\n"
+        "\treturn 0;"
+    )
+    assert clk15_old in s15, "ov2680.c clk_prepare_enable needle not found"
+    s15 = s15.replace(clk15_old, clk15_new, 1)
 
     dt15_old = (
         "\tgpio = devm_gpiod_get_optional(dev, \"powerdown\", GPIOD_OUT_HIGH);\n"
