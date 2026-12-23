@@ -209,6 +209,27 @@ if "TR10RS1_VLV_EDP_EXT_PWM" not in s3:
     assert setup3_old in s3, "intel_backlight.c ext_pwm_setup_backlight needle not found"
     s3 = s3.replace(setup3_old, setup3_new, 1)
 
+    en3_old = (
+        "\t} else {\n"
+        "\t\t/* Set period from VBT frequency, leave other settings at 0. */\n"
+        "\t\tpanel->backlight.pwm_state.period =\n"
+        "\t\t\tNSEC_PER_SEC / get_vbt_pwm_freq(connector);\n"
+        "\t}"
+    )
+    en3_new = (
+        "\t} else {\n"
+        "\t\t/* TR10RS1: BIOS leaves LPSS PWM0 disabled at boot; enable at 32kHz 100% duty */\n"
+        "\t\tpanel->backlight.pwm_state.period = 31250;\n"
+        "\t\tpanel->backlight.pwm_state.duty_cycle = 31250;\n"
+        "\t\tpanel->backlight.pwm_state.polarity = PWM_POLARITY_NORMAL;\n"
+        "\t\tpanel->backlight.pwm_state.enabled = true;\n"
+        "\t\tpwm_apply_might_sleep(panel->backlight.pwm, &panel->backlight.pwm_state);\n"
+        "\t\tpanel->backlight.pwm_enabled = true;\n"
+        "\t}"
+    )
+    assert en3_old in s3, "intel_backlight.c ext_pwm_setup_backlight else needle not found"
+    s3 = s3.replace(en3_old, en3_new, 1)
+
     sel3_old = (
         "\t} else if (IS_VALLEYVIEW(i915) || IS_CHERRYVIEW(i915)) {\n"
         "\t\tif (connector->base.connector_type == DRM_MODE_CONNECTOR_DSI) {\n"
@@ -833,8 +854,12 @@ if "TR10RS1_SDIO_NO_PM" not in s9e:
     )
     assert sdio9_old in s9e, "sdhci-acpi.c sdhci_acpi_slot_int_sdio needle not found"
     s9e = s9e.replace(sdio9_old, sdio9_new, 1)
+    sync9_old = "\t\t.probe_type\t\t= PROBE_PREFER_ASYNCHRONOUS,"
+    sync9_new = "\t\t.probe_type\t\t= PROBE_FORCE_SYNCHRONOUS,"
+    assert sync9_old in s9e, "sdhci-acpi.c PROBE_PREFER_ASYNCHRONOUS needle not found"
+    s9e = s9e.replace(sync9_old, sync9_new, 1)
     open(p9e, "w", encoding="utf-8", newline="\n").write(s9e)
-    print("Patched drivers/mmc/host/sdhci-acpi.c")
+    print("Patched drivers/mmc/host/sdhci-acpi.c (no SDIO PM + synchronous MMC probe)")
 
 # 10) AXP288 power button (drivers/input/misc/axp20x-pek.c):
 #     Do not swallow AXP288_IRQ_POKN in resume_noirq so Android wakes the screen on 1st Power tap

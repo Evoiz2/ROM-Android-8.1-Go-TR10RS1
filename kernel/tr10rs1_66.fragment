@@ -6,6 +6,11 @@ CONFIG_64BIT=y
 CONFIG_IA32_EMULATION=y
 CONFIG_BINFMT_MISC=y
 # CONFIG_RANDOMIZE_BASE is not set
+# CONFIG_KERNEL_GZIP is not set
+CONFIG_KERNEL_XZ=y
+# CONFIG_FTRACE is not set
+# CONFIG_FUNCTION_TRACER is not set
+# CONFIG_KALLSYMS_ALL is not set
 # CONFIG_DEBUG_INFO is not set
 # CONFIG_DEBUG_INFO_BTF is not set
 CONFIG_EFI=y
@@ -16,6 +21,7 @@ CONFIG_FB_EFI=y
 CONFIG_VT=y
 CONFIG_VT_CONSOLE=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
+# CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER is not set
 
 # --- Compatibilidad Android 8.1 Oreo (ashmem, binder clásico, fences gráficos, FUSE) ---
 CONFIG_ASHMEM=y
@@ -145,4 +151,5 @@ CONFIG_BT_HCIUART_3WIRE=y
 CONFIG_BT_HCIUART_RTL=y
 
 # --- Fase 1: AtomISP desactivado temporalmente hasta validar arranque gráfico estable (se habilita en Fase 2) ---
+# CONFIG_INTEL_ATOMISP is not set
 # CONFIG_VIDEO_ATOMISP is not set

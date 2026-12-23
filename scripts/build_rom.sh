@@ -575,19 +575,47 @@ echo "[7/7] Converting system.img to droidboot-compatible Sparse v1.0 (no FILL 0
 python3 "$ROOT_DIR/scripts/raw2simg_droidboot.py" "$WORK_DIR/system_clean.raw" "$RELEASE_DIR/system.img"
 rm -f "$WORK_DIR/system_clean.raw"
 
+# Patch android-x86 initrd.img so ROOT (p15) and DATA (p16) auto-detect internal eMMC regardless of mmcblk index
+rm -rf "$WORK_DIR/initrd_mod"
+mkdir -p "$WORK_DIR/initrd_mod"
+pushd "$WORK_DIR/initrd_mod" >/dev/null
+gzip -dc "$WORK_DIR/iso/initrd.img" | sudo cpio -idmu --no-absolute-filenames >/dev/null 2>&1
+sudo python3 - <<'PY'
+p = "init"
+s = open(p, "r", encoding="utf-8").read()
+needle = "for device in ${ROOT:-"
+assert needle in s, "initrd /init ROOT loop needle not found"
+inject = (
+    "# TR10RS1: auto-detect internal eMMC p15 (system) and p16 (data) regardless of mmcblk index\n"
+    "for _p15 in /dev/mmcblk0p15 /dev/mmcblk1p15 /dev/mmcblk2p15 /dev/mmcblk3p15; do\n"
+    "\tif [ -b \"$_p15\" ]; then\n"
+    "\t\tROOT=\"$_p15\"\n"
+    "\t\tDATA=\"${_p15#/dev/}\"\n"
+    "\t\tDATA=\"${DATA%p15}p16\"\n"
+    "\t\tbreak\n"
+    "\tfi\n"
+    "done\n"
+    + needle
+)
+open(p, "w", encoding="utf-8", newline="\n").write(s.replace(needle, inject, 1))
+print("Patched initrd /init for dynamic TR10RS1 eMMC p15/p16 detection")
+PY
+sudo sh -c 'find . | sort | cpio -o -H newc | gzip -9 > ../initrd_patched.img'
+popd >/dev/null
+
 ACPI_CPIO="$ROOT_DIR/kernel/acpi/tr10rs1_touch.cpio"
 [ -s "$ACPI_CPIO" ] || ACPI_CPIO="$KERNEL_OUT/acpi_override.cpio"
-cat "$ACPI_CPIO" "$WORK_DIR/iso/initrd.img" > "$WORK_DIR/ramdisk_combined.img"
+cat "$ACPI_CPIO" "$WORK_DIR/initrd_patched.img" > "$WORK_DIR/ramdisk_combined.img"
 
 mkbootimg \
   --kernel "$KERNEL_OUT/bzImage" \
   --ramdisk "$WORK_DIR/ramdisk_combined.img" \
   --base 0x80000000 \
   --kernel_offset 0x00008000 \
-  --ramdisk_offset 0x01000000 \
+  --ramdisk_offset 0x02000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr mitigations=off quiet loglevel=0 vt.global_cursor_default=0 console=ttyS0,115200n8 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr mitigations=off console=tty0 loglevel=6 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"
