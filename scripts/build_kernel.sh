@@ -1669,6 +1669,29 @@ if "TR10RS1_GC0310_XVCLK" not in s16:
     s16 = s16.replace(drv16_old, drv16_new, 1)
     open(p16, "w", encoding="utf-8", newline="\n").write(s16)
     print("Patched drivers/staging/media/atomisp/i2c/atomisp-gc0310.c (xvclk + i2c id_table)")
+
+# 24) AXP288 Charger (drivers/power/supply/axp288_charger.c):
+#     Linux 5.16+ forces VHOLD=4.4V (reg 0x30[5:3]=0x4), which throttles TR10RS1 charging to ~690mA
+#     on normal Micro-USB cables that charged fast on Kernel 4.19. Lower VHOLD to 4.1V (0x1) on
+#     TR10RS1 (AXP288 hardware still enforces max(VBAT + 0.15V, VHOLD) safely).
+p24 = "drivers/power/supply/axp288_charger.c"
+s24 = open(p24, "r", encoding="utf-8").read()
+if "TR10RS1_AXP288_VHOLD" not in s24:
+    vh24_old = (
+        "\t\t/* Set Vhold to the factory default / recommended 4.4V */\n"
+        "\t\tval = VBUS_ISPOUT_VHOLD_SET_4400MV << VBUS_ISPOUT_VHOLD_SET_BIT_POS;\n"
+    )
+    vh24_new = (
+        "\t\t/* TR10RS1_AXP288_VHOLD: use 4.1V on TR10RS1 to avoid 4.4V cable-drop throttling (~690mA) */\n"
+        "\t\tif (dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\"))\n"
+        "\t\t\tval = 0x1 << VBUS_ISPOUT_VHOLD_SET_BIT_POS;\n"
+        "\t\telse\n"
+        "\t\t\tval = VBUS_ISPOUT_VHOLD_SET_4400MV << VBUS_ISPOUT_VHOLD_SET_BIT_POS;\n"
+    )
+    assert vh24_old in s24, "axp288_charger.c VHOLD needle not found"
+    s24 = s24.replace(vh24_old, vh24_new, 1)
+    open(p24, "w", encoding="utf-8", newline="\n").write(s24)
+    print("Patched drivers/power/supply/axp288_charger.c (TR10RS1 VHOLD=4.1V)")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
