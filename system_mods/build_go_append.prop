@@ -70,3 +70,6 @@ persist.sys.nativebridge=1
 # --- Acelerómetro Bosch BMA222E (sensors.iio.so ya invierte los 3 ejes; order=102 intercambia X/Y -> place_a=6) ---
 ro.iio.accel.quirks=no-trig
 ro.iio.accel.order=102
+
+# --- Suspensión profunda Bay Trail s2idle / S0i3 (libsuspend) ---
+sleep.state=mem

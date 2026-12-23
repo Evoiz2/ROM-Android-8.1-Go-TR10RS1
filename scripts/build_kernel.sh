@@ -251,6 +251,32 @@ if "TR10RS1_VLV_EDP_EXT_PWM" not in s3:
     assert sel3_old in s3, "intel_backlight.c intel_backlight_init_funcs needle not found"
     s3 = s3.replace(sel3_old, sel3_new, 1)
 
+    # Fix crimson brightness==0 race: always cut eDP backlight power (intel_pps_backlight_off)
+    # and never re-enable backlight at max=100 on a second brightness==0 write!
+    zero3_old = (
+        "\t// HACK: Turn off display completely when brightness is set to 0\n"
+        "\tif (user_level == 0 && panel->backlight.enabled) {\n"
+        "\t\tintel_backlight_disable(conn_state);\n"
+        "\t} else if (!panel->backlight.enabled) {\n"
+        "\t\tintel_backlight_enable(crtc_state, conn_state);\n"
+        "\t}"
+    )
+    zero3_new = (
+        "\t/* TR10RS1: cut eDP backlight power (PP_CONTROL) on 0 & never re-enable on 2nd 0 write */\n"
+        "\tif (user_level == 0) {\n"
+        "\t\tif (panel->backlight.power)\n"
+        "\t\t\tpanel->backlight.power(connector, false);\n"
+        "\t\tif (panel->backlight.enabled)\n"
+        "\t\t\tintel_backlight_disable(conn_state);\n"
+        "\t} else if (!panel->backlight.enabled) {\n"
+        "\t\tintel_backlight_enable(crtc_state, conn_state);\n"
+        "\t\tif (panel->backlight.power)\n"
+        "\t\t\tpanel->backlight.power(connector, true);\n"
+        "\t}"
+    )
+    assert zero3_old in s3, "intel_backlight.c brightness==0 hack needle not found"
+    s3 = s3.replace(zero3_old, zero3_new, 1)
+
     # Also ensure if ext_pwm_setup_backlight fell back to vlv, pwm_funcs switches to vlv_pwm_funcs
     fb3_old = "static const struct intel_panel_bl_funcs ext_pwm_funcs = {"
     fb3_new = "static const struct intel_panel_bl_funcs vlv_pwm_funcs;\n\nstatic const struct intel_panel_bl_funcs ext_pwm_funcs = {"
@@ -1205,21 +1231,21 @@ static struct gpiod_lookup_table * const tr10rs1_gpios[] = {
 /* Writable __initdata so tr10rs1_init() can populate .fwnode after registering swnodes */
 static struct x86_i2c_client_info tr10rs1_i2c_clients[] __initdata = {
 \t{
-\t\t/* Rear camera: OmniVision OV2680 (2.0 MP, CSI port 1, 1 lane) */
+\t\t/* Rear camera: OmniVision OV2680 (2.0 MP, CSI port 1, 1 lane) on ACPI I2C2 (i2c-1 in 6.6) */
 \t\t.board_info = {
 \t\t\t.type = "ov2680",
 \t\t\t.addr = 0x37,
 \t\t\t.dev_name = "ov2680",
 \t\t},
-\t\t.adapter_path = "\\\\_SB_.I2C3",
+\t\t.adapter_path = "\\\\_SB_.I2C2",
 \t}, {
-\t\t/* Front camera: GalaxyCore GC0310 (0.3 MP, CSI port 0, 1 lane) */
+\t\t/* Front camera: GalaxyCore GC0310 (0.3 MP, CSI port 0, 1 lane) on ACPI I2C2 (i2c-1 in 6.6) */
 \t\t.board_info = {
 \t\t\t.type = "gc0310",
 \t\t\t.addr = 0x21,
 \t\t\t.dev_name = "gc0310",
 \t\t},
-\t\t.adapter_path = "\\\\_SB_.I2C3",
+\t\t.adapter_path = "\\\\_SB_.I2C2",
 \t},
 };
 
@@ -1542,6 +1568,21 @@ if "TR10RS1_GC0310_XVCLK" not in s16:
     )
     assert pm16_old in s16, "atomisp-gc0310.c suspend/resume needle not found"
     s16 = s16.replace(pm16_old, pm16_new, 1)
+
+    rm16_old = "\tfwnode_handle_put(dev->ep_fwnode);\n\tpm_runtime_disable(&client->dev);\n}"
+    rm16_new = (
+        "\tfwnode_handle_put(dev->ep_fwnode);\n"
+        "\tpm_runtime_disable(&client->dev);\n"
+        "\tif (!pm_runtime_status_suspended(&client->dev)) {\n"
+        "\t\tgpiod_set_value_cansleep(dev->powerdown, 1);\n"
+        "\t\tgpiod_set_value_cansleep(dev->reset, 1);\n"
+        "\t\tclk_disable_unprepare(dev->xvclk);\n"
+        "\t\tpm_runtime_set_suspended(&client->dev);\n"
+        "\t}\n"
+        "}"
+    )
+    assert rm16_old in s16, "atomisp-gc0310.c remove needle not found"
+    s16 = s16.replace(rm16_old, rm16_new, 1)
 
     drv16_old = (
         "static struct i2c_driver gc0310_driver = {\n"

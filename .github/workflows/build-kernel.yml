@@ -28,13 +28,16 @@ jobs:
       - name: Restore ccache for kernel build
         uses: actions/cache@v4
         with:
-          path: ~/.ccache
+          path: ~/.cache/ccache
           key: ccache-${{ runner.os }}-k66-${{ hashFiles('kernel/**', 'scripts/build_kernel.sh') }}
           restore-keys: |
             ccache-${{ runner.os }}-k66-
 
       - name: Configure ccache
+        env:
+          CCACHE_DIR: /home/runner/.cache/ccache
         run: |
+          mkdir -p "$CCACHE_DIR"
           ccache -M 2G
           ccache -z
 
@@ -42,8 +45,10 @@ jobs:
         env:
           CC_BIN: gcc
           USE_CCACHE: "1"
+          CCACHE_DIR: /home/runner/.cache/ccache
           CCACHE_COMPRESS: "1"
           CCACHE_BASEDIR: ${{ github.workspace }}
+          KBUILD_BUILD_TIMESTAMP: "Thu Jan 1 00:00:00 UTC 1970"
         run: |
           chmod +x scripts/build_kernel.sh
           ./scripts/build_kernel.sh

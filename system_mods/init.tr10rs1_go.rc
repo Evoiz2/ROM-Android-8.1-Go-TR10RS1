@@ -69,6 +69,12 @@ on boot
     write /sys/devices/system/cpu/cpu2/cpufreq/scaling_max_freq 1577000
     write /sys/devices/system/cpu/cpu3/cpufreq/scaling_max_freq 1577000
 
+    # Runtime PM PCI Bay Trail para permitir S0i3 profundo (evita calentamiento y drenaje en suspensión)
+    write /sys/bus/pci/devices/0000:00:14.0/power/control auto
+    write /sys/bus/pci/devices/0000:00:16.0/power/control auto
+    write /sys/bus/pci/devices/0000:00:1a.0/power/control auto
+    write /sys/bus/pci/devices/0000:00:1f.0/power/control auto
+
     # Tuning TCP Wi-Fi de fábrica TR10RS1 (evita estrangulamiento a ~20 KB/s en RTL8723BS)
     write /proc/sys/net/ipv4/tcp_limit_output_bytes 393216
     setprop net.tcp.buffersize.wifi 524288,1048576,2097152,131072,262144,393216
