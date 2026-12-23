@@ -73,3 +73,7 @@ ro.iio.accel.order=102
 
 # --- Suspensión profunda Bay Trail s2idle / S0i3 (libsuspend) ---
 sleep.state=mem
+
+# --- Cámaras nativas AtomISP2400 (0=trasera OV2680 /dev/video0, 1=frontal GC0310 /dev/video1) ---
+hal.camera.0=0,0
+hal.camera.1=1,0

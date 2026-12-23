@@ -53,8 +53,6 @@ Development
 DevTools
 TSCalibration2
 TSCalibration
-Camera2
-Camera
 Taskbar
 LiveWallpapers
 LiveWallpapersPicker

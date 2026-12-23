@@ -454,9 +454,11 @@ else
   sudo cpio -idmu --no-absolute-filenames < "$WORK_DIR/iso/ramdisk.img" >/dev/null 2>&1
 fi
 
-sudo mkdir -p ./factory ./config ./logs ./sbin ./res/images/charger
+sudo mkdir -p ./factory ./config ./logs ./sbin ./res/images/charger ./res/values/charger
 sudo cp "$ROOT_DIR/system_mods/res/images/charger/"*.png ./res/images/charger/
 sudo chmod 0644 ./res/images/charger/*.png
+sudo cp "$ROOT_DIR/system_mods/res/values/charger/animation.txt" ./res/values/charger/animation.txt
+sudo chmod 0644 ./res/values/charger/animation.txt
 sudo cp "$ROOT_DIR/system_mods/fstab.TR10RS1_1" ./fstab.TR10RS1_1
 sudo chmod 0640 ./fstab.TR10RS1_1
 sudo cp "$ROOT_DIR/system_mods/init.tr10rs1_go.rc" ./init.tr10rs1_go.rc
@@ -601,6 +603,7 @@ mkdir -p "$WORK_DIR/initrd_mod"
 pushd "$WORK_DIR/initrd_mod" >/dev/null
 gzip -dc "$WORK_DIR/iso/initrd.img" | sudo cpio -idmu --no-absolute-filenames >/dev/null 2>&1
 sudo python3 - <<'PY'
+import re
 p = "init"
 s = open(p, "r", encoding="utf-8").read()
 needle = "for device in ${ROOT:-"
@@ -617,8 +620,13 @@ inject = (
     "done\n"
     + needle
 )
-open(p, "w", encoding="utf-8", newline="\n").write(s.replace(needle, inject, 1))
-print("Patched initrd /init for dynamic TR10RS1 eMMC p15/p16 detection")
+s = s.replace(needle, inject, 1)
+# Silence "Detecting Android-x86..." and " found at ..." boot console messages
+s = re.sub(r'echo[^\n]*Detecting Android-x86[^\n]*', ': # silenced Detecting Android-x86', s)
+s = re.sub(r'echo[^\n]*found at [^\n]*', ': # silenced found at', s)
+s = s.replace('echo -n .', ': # silenced dot')
+open(p, "w", encoding="utf-8", newline="\n").write(s)
+print("Patched initrd /init for dynamic TR10RS1 eMMC p15/p16 detection + silent boot")
 PY
 sudo sh -c 'find . | sort | cpio -o -H newc | gzip -9 > ../initrd_patched.img'
 popd >/dev/null
@@ -635,7 +643,7 @@ mkbootimg \
   --ramdisk_offset 0x02000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr mitigations=off quiet loglevel=0 vt.global_cursor_default=0 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr mitigations=off quiet loglevel=0 vt.global_cursor_default=0 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 i915.fastboot=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"

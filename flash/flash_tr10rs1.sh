@@ -304,7 +304,7 @@ fi
 
 run_fb flash boot "$IMG_BOOT"
 run_fb erase system
-run_fb flash system "$IMG_SYSTEM"
+run_fb -S 128M flash system "$IMG_SYSTEM"
 
 IN_CRITICAL_SECTION=false
 echo ""
