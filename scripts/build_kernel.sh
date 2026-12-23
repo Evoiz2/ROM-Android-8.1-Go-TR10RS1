@@ -1751,8 +1751,26 @@ if "TR10RS1_PPS_RESPECT_BL0" not in s25:
     )
     assert pps25_old in s25, "intel_pps.c intel_pps_backlight_on needle not found"
     s25 = s25.replace(pps25_old, pps25_new, 1)
+
+    dly25_old = (
+        "\tintel_dp->pps.backlight_on_delay = get_delay(t8);\n"
+        "\tintel_dp->pps.backlight_off_delay = get_delay(t9);\n"
+    )
+    dly25_new = (
+        "\tintel_dp->pps.backlight_on_delay = get_delay(t8);\n"
+        "\tintel_dp->pps.backlight_off_delay = get_delay(t9);\n"
+        "\t/* TR10RS1: keep backlight dark during eDP TCON power-on/off so normally-white TN LCD never flashes white */\n"
+        "\tif (IS_VALLEYVIEW(dev_priv)) {\n"
+        "\t\tif (intel_dp->pps.backlight_on_delay < 260)\n"
+        "\t\t\tintel_dp->pps.backlight_on_delay = 260;\n"
+        "\t\tif (intel_dp->pps.backlight_off_delay < 120)\n"
+        "\t\t\tintel_dp->pps.backlight_off_delay = 120;\n"
+        "\t}\n"
+    )
+    assert dly25_old in s25, "intel_pps.c pps_init_delays needle not found"
+    s25 = s25.replace(dly25_old, dly25_new, 1)
     open(p25, "w", encoding="utf-8", newline="\n").write(s25)
-    print("Patched drivers/gpu/drm/i915/display/intel_pps.c (respect brightness==0 on resume)")
+    print("Patched drivers/gpu/drm/i915/display/intel_pps.c (respect brightness==0 on resume + anti-white-flash delays)")
 
 # 26-31) AtomISP Phase 3: expose BOTH Rear (ov2680 -> /dev/video0) and Front (gc0310 -> /dev/video1)
 #        for Android camera.x86.so, fix VIDIOC_ENUM_FRAMEINTERVALS & G_PARM (30/15 FPS instead of 1 FPS),
@@ -1781,6 +1799,21 @@ if "TR10RS1_DUAL_VIDEO_NODES" not in s26:
     s26 = s26.replace(h26_old, h26_new, 1)
     open(p26, "w", encoding="utf-8", newline="\n").write(s26)
     print("Patched drivers/staging/media/atomisp/pci/atomisp_subdev.h (vdev_front)")
+
+# 26b) atomisp_internal.h: declare atomisp_select_vdev_input() shared by fops & ioctl
+p26b = "drivers/staging/media/atomisp/pci/atomisp_internal.h"
+s26b = open(p26b, "r", encoding="utf-8").read()
+if "atomisp_select_vdev_input" not in s26b:
+    h26b_old = "extern struct device *atomisp_dev;\n\n#endif /* __ATOMISP_INTERNAL_H__ */"
+    h26b_new = (
+        "extern struct device *atomisp_dev;\n\n"
+        "int atomisp_select_vdev_input(struct video_device *vdev);\n\n"
+        "#endif /* __ATOMISP_INTERNAL_H__ */"
+    )
+    assert h26b_old in s26b, "atomisp_internal.h EOF needle not found"
+    s26b = s26b.replace(h26b_old, h26b_new, 1)
+    open(p26b, "w", encoding="utf-8", newline="\n").write(s26b)
+    print("Patched drivers/staging/media/atomisp/pci/atomisp_internal.h (atomisp_select_vdev_input)")
 
 # 27) atomisp_cmd.c: resolve atomisp_video_pipe via video_get_drvdata(dev) so both vdev & vdev_front work
 p27 = "drivers/staging/media/atomisp/pci/atomisp_cmd.c"
@@ -1902,10 +1935,93 @@ if "TR10RS1_DUAL_VIDEO_NODES" not in s28b:
     open(p28b, "w", encoding="utf-8", newline="\n").write(s28b)
     print("Patched drivers/staging/media/atomisp/pci/atomisp_v4l2.c (dual /dev/video0 rear + /dev/video1 front)")
 
-# 29) atomisp_fops.c: auto-select rear (port 1) on /dev/video0 open and front (port 0) on /dev/video1 open
+# 29) atomisp_fops.c: ref-counted multi-open (so cameraserver holding /dev/video0 never blocks /dev/video1)
+#     + atomisp_select_vdev_input() to power/route rear (port 1) on /dev/video0 & front (port 0) on /dev/video1
 p29 = "drivers/staging/media/atomisp/pci/atomisp_fops.c"
 s29 = open(p29, "r", encoding="utf-8").read()
 if "TR10RS1_DUAL_VIDEO_NODES" not in s29:
+    sel29_old = "static int atomisp_open(struct file *file)\n"
+    sel29_new = (
+        "/* TR10RS1_DUAL_VIDEO_NODES: switch active sensor to match /dev/video0 (rear, port 1) or /dev/video1 (front, port 0) */\n"
+        "int atomisp_select_vdev_input(struct video_device *vdev)\n"
+        "{\n"
+        "\tstruct atomisp_device *isp = video_get_drvdata(vdev);\n"
+        "\tstruct atomisp_video_pipe *pipe = atomisp_to_video_pipe(vdev);\n"
+        "\tstruct atomisp_sub_device *asd = pipe->asd;\n"
+        "\tunsigned int want_port = (vdev == &pipe->vdev_front) ? 0 : 1;\n"
+        "\tunsigned int target = 0, idx;\n"
+        "\tstruct v4l2_rect clear_compose = {0};\n"
+        "\tint ret;\n\n"
+        "\tif (!isp->input_cnt)\n"
+        "\t\treturn -EINVAL;\n\n"
+        "\tfor (idx = 0; idx < isp->input_cnt; idx++) {\n"
+        "\t\tif (isp->inputs[idx].type == RAW_CAMERA && isp->inputs[idx].port == want_port) {\n"
+        "\t\t\ttarget = idx;\n"
+        "\t\t\tbreak;\n"
+        "\t\t}\n"
+        "\t}\n\n"
+        "\tif (!isp->inputs[target].camera)\n"
+        "\t\treturn -EINVAL;\n\n"
+        "\tif (asd->input_curr == target && isp->inputs[target].asd == asd)\n"
+        "\t\treturn 0;\n\n"
+        "\tif (vb2_is_busy(&pipe->vb_queue) || asd->streaming)\n"
+        "\t\treturn -EBUSY;\n\n"
+        "\tif (isp->inputs[asd->input_curr].asd == asd) {\n"
+        "\t\tret = v4l2_subdev_call(isp->inputs[asd->input_curr].camera,\n"
+        "\t\t\t\t       core, s_power, 0);\n"
+        "\t\tif (ret && ret != -ENOIOCTLCMD)\n"
+        "\t\t\tdev_warn(isp->dev, \"Failed to power-off sensor %u (%d)\\n\",\n"
+        "\t\t\t\t asd->input_curr, ret);\n"
+        "\t\tisp->inputs[asd->input_curr].asd = NULL;\n"
+        "\t}\n\n"
+        "\tret = v4l2_subdev_call(isp->inputs[target].camera, core, s_power, 1);\n"
+        "\tif (ret && ret != -ENOIOCTLCMD) {\n"
+        "\t\tdev_err(isp->dev, \"Failed to power-on sensor %u (%d)\\n\", target, ret);\n"
+        "\t\treturn ret;\n"
+        "\t}\n\n"
+        "\tasd->input_curr = target;\n"
+        "\tisp->inputs[target].asd = asd;\n"
+        "\tpipe->pix.sizeimage = 0;\n"
+        "\tatomisp_subdev_set_selection(&asd->subdev, NULL,\n"
+        "\t\t\t\t     V4L2_SUBDEV_FORMAT_ACTIVE,\n"
+        "\t\t\t\t     ATOMISP_SUBDEV_PAD_SOURCE,\n"
+        "\t\t\t\t     V4L2_SEL_TGT_COMPOSE, 0,\n"
+        "\t\t\t\t     &clear_compose);\n"
+        "\tatomisp_update_run_mode(asd);\n"
+        "\tv4l2_subdev_call(isp->inputs[target].camera, video, s_routing, 0, 0, 0);\n"
+        "\treturn 0;\n"
+        "}\n\n"
+        "static int atomisp_open(struct file *file)\n"
+    )
+    assert sel29_old in s29, "atomisp_fops.c atomisp_open header needle not found"
+    s29 = s29.replace(sel29_old, sel29_new, 1)
+
+    mo29_old = (
+        "\t/*\n"
+        "\t * atomisp does not allow multiple open\n"
+        "\t */\n"
+        "\tif (pipe->users) {\n"
+        "\t\tdev_dbg(isp->dev, \"video node already opened\\n\");\n"
+        "\t\tmutex_unlock(&isp->mutex);\n"
+        "\t\treturn -EBUSY;\n"
+        "\t}\n"
+    )
+    mo29_new = (
+        "\t/* TR10RS1: allow non-streaming multi-open so idle /dev/video0 fd never blocks /dev/video1 */\n"
+        "\tif (pipe->users) {\n"
+        "\t\tif (!vb2_is_busy(&pipe->vb_queue) && !asd->streaming) {\n"
+        "\t\t\tret = atomisp_select_vdev_input(vdev);\n"
+        "\t\t\tif (ret)\n"
+        "\t\t\t\tgoto error;\n"
+        "\t\t}\n"
+        "\t\tpipe->users++;\n"
+        "\t\tmutex_unlock(&isp->mutex);\n"
+        "\t\treturn 0;\n"
+        "\t}\n"
+    )
+    assert mo29_old in s29, "atomisp_fops.c pipe->users check needle not found"
+    s29 = s29.replace(mo29_old, mo29_new, 1)
+
     op29_old = (
         "\tatomisp_subdev_init_struct(asd);\n"
         "\t/* Ensure that a mode is set */\n"
@@ -1916,40 +2032,106 @@ if "TR10RS1_DUAL_VIDEO_NODES" not in s29:
         "\tatomisp_subdev_init_struct(asd);\n"
         "\t/* Ensure that a mode is set */\n"
         "\tv4l2_ctrl_s_ctrl(asd->run_mode, ATOMISP_RUN_MODE_PREVIEW);\n\n"
-        "\t/* TR10RS1_DUAL_VIDEO_NODES: bind /dev/video0 -> rear (port 1), /dev/video1 -> front (port 0) */\n"
-        "\t{\n"
-        "\t\tunsigned int want_port = (vdev == &pipe->vdev_front) ? 0 : 1;\n"
-        "\t\tunsigned int target = 0, idx;\n\n"
-        "\t\tfor (idx = 0; idx < isp->input_cnt; idx++) {\n"
-        "\t\t\tif (isp->inputs[idx].type == RAW_CAMERA && isp->inputs[idx].port == want_port) {\n"
-        "\t\t\t\ttarget = idx;\n"
-        "\t\t\t\tbreak;\n"
-        "\t\t\t}\n"
-        "\t\t}\n"
-        "\t\tif (isp->inputs[target].camera) {\n"
-        "\t\t\tret = v4l2_subdev_call(isp->inputs[target].camera, core, s_power, 1);\n"
-        "\t\t\tif (ret && ret != -ENOIOCTLCMD) {\n"
-        "\t\t\t\tdev_err(isp->dev, \"Failed to power-on sensor %u (%d)\\n\", target, ret);\n"
-        "\t\t\t\tgoto css_error;\n"
-        "\t\t\t}\n"
-        "\t\t\tasd->input_curr = target;\n"
-        "\t\t\tisp->inputs[target].asd = asd;\n"
-        "\t\t\tatomisp_update_run_mode(asd);\n"
-        "\t\t\tv4l2_subdev_call(isp->inputs[target].camera, video, s_routing, 0, 0, 0);\n"
-        "\t\t}\n"
-        "\t}\n\n"
+        "\tret = atomisp_select_vdev_input(vdev);\n"
+        "\tif (ret)\n"
+        "\t\tgoto css_error;\n\n"
         "\tpipe->users++;\n"
     )
     assert op29_old in s29, "atomisp_fops.c atomisp_open needle not found"
     s29 = s29.replace(op29_old, op29_new, 1)
-    open(p29, "w", encoding="utf-8", newline="\n").write(s29)
-    print("Patched drivers/staging/media/atomisp/pci/atomisp_fops.c (auto-select sensor per video node)")
 
-# 30) atomisp_ioctl.c: fix VIDIOC_ENUM_FRAMEINTERVALS (proper mbus code + g_frame_interval/30fps fallback)
+    rel29_old = "\tpipe->users--;\n\n\t/*"
+    rel29_new = (
+        "\tpipe->users--;\n"
+        "\tif (pipe->users > 0) {\n"
+        "\t\t/* Power off the closed node's sensor if idle so front LED turns off immediately */\n"
+        "\t\tif (!vb2_is_busy(&pipe->vb_queue) && !asd->streaming) {\n"
+        "\t\t\tunsigned int closed_port = (vdev == &pipe->vdev_front) ? 0 : 1;\n\n"
+        "\t\t\tif (isp->inputs[asd->input_curr].asd == asd &&\n"
+        "\t\t\t    isp->inputs[asd->input_curr].port == closed_port) {\n"
+        "\t\t\t\tret = v4l2_subdev_call(isp->inputs[asd->input_curr].camera,\n"
+        "\t\t\t\t\t\t       core, s_power, 0);\n"
+        "\t\t\t\tif (ret && ret != -ENOIOCTLCMD)\n"
+        "\t\t\t\t\tdev_warn(isp->dev, \"Failed to power-off sensor on release\\n\");\n"
+        "\t\t\t\tisp->inputs[asd->input_curr].asd = NULL;\n"
+        "\t\t\t}\n"
+        "\t\t}\n"
+        "\t\tmutex_unlock(&isp->mutex);\n"
+        "\t\treturn 0;\n"
+        "\t}\n\n"
+        "\t/*"
+    )
+    assert rel29_old in s29, "atomisp_fops.c atomisp_release needle not found"
+    s29 = s29.replace(rel29_old, rel29_new, 1)
+    open(p29, "w", encoding="utf-8", newline="\n").write(s29)
+    print("Patched drivers/staging/media/atomisp/pci/atomisp_fops.c (multi-open + per-node sensor select)")
+
+# 30) atomisp_ioctl.c: ensure active sensor matches vdev on all format/enum/parm ioctls,
+#     fix VIDIOC_ENUM_FRAMEINTERVALS (proper mbus code + g_frame_interval/30fps fallback),
 #     and populate timeperframe in VIDIOC_G_PARM so Android camera.x86.so stops falling back to 1 FPS!
 p30 = "drivers/staging/media/atomisp/pci/atomisp_ioctl.c"
 s30 = open(p30, "r", encoding="utf-8").read()
 if "TR10RS1_FPS_INTERVALS" not in s30:
+    sf30_old = (
+        "static int atomisp_s_fmt_cap(struct file *file, void *fh,\n"
+        "\t\t\t     struct v4l2_format *f)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n\n"
+        "\treturn atomisp_set_fmt(vdev, f);\n"
+        "}"
+    )
+    sf30_new = (
+        "static int atomisp_s_fmt_cap(struct file *file, void *fh,\n"
+        "\t\t\t     struct v4l2_format *f)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n"
+        "\tint ret;\n\n"
+        "\tret = atomisp_select_vdev_input(vdev);\n"
+        "\tif (ret)\n"
+        "\t\treturn ret;\n\n"
+        "\treturn atomisp_set_fmt(vdev, f);\n"
+        "}"
+    )
+    assert sf30_old in s30, "atomisp_ioctl.c s_fmt_cap needle not found"
+    s30 = s30.replace(sf30_old, sf30_new, 1)
+
+    ef30_old = (
+        "static int atomisp_enum_framesizes(struct file *file, void *priv,\n"
+        "\t\t\t\t   struct v4l2_frmsizeenum *fsize)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n"
+        "\tstruct atomisp_device *isp = video_get_drvdata(vdev);\n"
+        "\tstruct atomisp_sub_device *asd = atomisp_to_video_pipe(vdev)->asd;\n"
+        "\tstruct atomisp_input_subdev *input = &isp->inputs[asd->input_curr];\n"
+        "\tstruct v4l2_subdev_frame_size_enum fse = {\n"
+        "\t\t.index = fsize->index,\n"
+        "\t\t.which = V4L2_SUBDEV_FORMAT_ACTIVE,\n"
+        "\t\t.code = input->code,\n"
+        "\t};\n"
+        "\tint ret;\n"
+    )
+    ef30_new = (
+        "static int atomisp_enum_framesizes(struct file *file, void *priv,\n"
+        "\t\t\t\t   struct v4l2_frmsizeenum *fsize)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n"
+        "\tstruct atomisp_device *isp = video_get_drvdata(vdev);\n"
+        "\tstruct atomisp_sub_device *asd = atomisp_to_video_pipe(vdev)->asd;\n"
+        "\tstruct atomisp_input_subdev *input;\n"
+        "\tstruct v4l2_subdev_frame_size_enum fse = {\n"
+        "\t\t.index = fsize->index,\n"
+        "\t\t.which = V4L2_SUBDEV_FORMAT_ACTIVE,\n"
+        "\t};\n"
+        "\tint ret;\n\n"
+        "\tret = atomisp_select_vdev_input(vdev);\n"
+        "\tif (ret)\n"
+        "\t\treturn ret;\n\n"
+        "\tinput = &isp->inputs[asd->input_curr];\n"
+        "\tfse.code = input->code;\n"
+    )
+    assert ef30_old in s30, "atomisp_ioctl.c enum_framesizes needle not found"
+    s30 = s30.replace(ef30_old, ef30_new, 1)
+
     fi30_old = (
         "static int atomisp_enum_frameintervals(struct file *file, void *priv,\n"
         "\t\t\t\t       struct v4l2_frmivalenum *fival)\n"
@@ -1983,9 +2165,8 @@ if "TR10RS1_FPS_INTERVALS" not in s30:
         "\tstruct video_device *vdev = video_devdata(file);\n"
         "\tstruct atomisp_device *isp = video_get_drvdata(vdev);\n"
         "\tstruct atomisp_sub_device *asd = atomisp_to_video_pipe(vdev)->asd;\n"
-        "\tstruct atomisp_input_subdev *input = &isp->inputs[asd->input_curr];\n"
+        "\tstruct atomisp_input_subdev *input;\n"
         "\tstruct v4l2_subdev_frame_interval_enum fie = {\n"
-        "\t\t.code\t= input->code ? input->code : atomisp_in_fmt_conv[0].code,\n"
         "\t\t.index = fival->index,\n"
         "\t\t.width = fival->width,\n"
         "\t\t.height = fival->height,\n"
@@ -1993,6 +2174,11 @@ if "TR10RS1_FPS_INTERVALS" not in s30:
         "\t};\n"
         "\tstruct v4l2_subdev_frame_interval fi = { 0 };\n"
         "\tint ret;\n\n"
+        "\tret = atomisp_select_vdev_input(vdev);\n"
+        "\tif (ret)\n"
+        "\t\treturn ret;\n\n"
+        "\tinput = &isp->inputs[asd->input_curr];\n"
+        "\tfie.code = input->code ? input->code : atomisp_in_fmt_conv[0].code;\n\n"
         "\tret = v4l2_subdev_call(input->camera, pad, enum_frame_interval, NULL, &fie);\n"
         "\tif (!ret) {\n"
         "\t\tfival->type = V4L2_FRMIVAL_TYPE_DISCRETE;\n"
@@ -2015,8 +2201,93 @@ if "TR10RS1_FPS_INTERVALS" not in s30:
     assert fi30_old in s30, "atomisp_ioctl.c enum_frameintervals needle not found"
     s30 = s30.replace(fi30_old, fi30_new, 1)
 
-    gp30_old = "\tparm->parm.capture.capturemode = asd->run_mode->val;\n\n\treturn 0;"
+    efc30_old = "\tcamera = isp->inputs[asd->input_curr].camera;\n"
+    efc30_new = (
+        "\trval = atomisp_select_vdev_input(vdev);\n"
+        "\tif (rval)\n"
+        "\t\treturn rval;\n\n"
+        "\tcamera = isp->inputs[asd->input_curr].camera;\n"
+    )
+    assert efc30_old in s30, "atomisp_ioctl.c enum_fmt_cap needle not found"
+    s30 = s30.replace(efc30_old, efc30_new, 1)
+
+    tf30_old = (
+        "static int atomisp_try_fmt_cap(struct file *file, void *fh,\n"
+        "\t\t\t       struct v4l2_format *f)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n"
+        "\tstruct atomisp_device *isp = video_get_drvdata(vdev);\n\n"
+        "\treturn atomisp_try_fmt(isp, &f->fmt.pix, NULL, NULL);\n"
+        "}"
+    )
+    tf30_new = (
+        "static int atomisp_try_fmt_cap(struct file *file, void *fh,\n"
+        "\t\t\t       struct v4l2_format *f)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n"
+        "\tstruct atomisp_device *isp = video_get_drvdata(vdev);\n"
+        "\tint ret;\n\n"
+        "\tret = atomisp_select_vdev_input(vdev);\n"
+        "\tif (ret)\n"
+        "\t\treturn ret;\n\n"
+        "\treturn atomisp_try_fmt(isp, &f->fmt.pix, NULL, NULL);\n"
+        "}"
+    )
+    assert tf30_old in s30, "atomisp_ioctl.c try_fmt_cap needle not found"
+    s30 = s30.replace(tf30_old, tf30_new, 1)
+
+    gf30_old = (
+        "static int atomisp_g_fmt_cap(struct file *file, void *fh,\n"
+        "\t\t\t     struct v4l2_format *f)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n"
+        "\tstruct atomisp_video_pipe *pipe;\n\n"
+        "\tpipe = atomisp_to_video_pipe(vdev);\n"
+    )
+    gf30_new = (
+        "static int atomisp_g_fmt_cap(struct file *file, void *fh,\n"
+        "\t\t\t     struct v4l2_format *f)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n"
+        "\tstruct atomisp_video_pipe *pipe;\n"
+        "\tint ret;\n\n"
+        "\tret = atomisp_select_vdev_input(vdev);\n"
+        "\tif (ret)\n"
+        "\t\treturn ret;\n\n"
+        "\tpipe = atomisp_to_video_pipe(vdev);\n"
+    )
+    assert gf30_old in s30, "atomisp_ioctl.c g_fmt_cap needle not found"
+    s30 = s30.replace(gf30_old, gf30_new, 1)
+
+    gp30_old = (
+        "static int atomisp_g_parm(struct file *file, void *fh,\n"
+        "\t\t\t  struct v4l2_streamparm *parm)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n"
+        "\tstruct atomisp_sub_device *asd = atomisp_to_video_pipe(vdev)->asd;\n"
+        "\tstruct atomisp_device *isp = video_get_drvdata(vdev);\n\n"
+        "\tif (parm->type != V4L2_BUF_TYPE_VIDEO_CAPTURE) {\n"
+        "\t\tdev_err(isp->dev, \"unsupported v4l2 buf type\\n\");\n"
+        "\t\treturn -EINVAL;\n"
+        "\t}\n\n"
+        "\tparm->parm.capture.capturemode = asd->run_mode->val;\n\n"
+        "\treturn 0;"
+    )
     gp30_new = (
+        "static int atomisp_g_parm(struct file *file, void *fh,\n"
+        "\t\t\t  struct v4l2_streamparm *parm)\n"
+        "{\n"
+        "\tstruct video_device *vdev = video_devdata(file);\n"
+        "\tstruct atomisp_sub_device *asd = atomisp_to_video_pipe(vdev)->asd;\n"
+        "\tstruct atomisp_device *isp = video_get_drvdata(vdev);\n"
+        "\tint ret;\n\n"
+        "\tif (parm->type != V4L2_BUF_TYPE_VIDEO_CAPTURE) {\n"
+        "\t\tdev_err(isp->dev, \"unsupported v4l2 buf type\\n\");\n"
+        "\t\treturn -EINVAL;\n"
+        "\t}\n\n"
+        "\tret = atomisp_select_vdev_input(vdev);\n"
+        "\tif (ret)\n"
+        "\t\treturn ret;\n\n"
         "\tparm->parm.capture.capturemode = asd->run_mode->val;\n"
         "\t{\n"
         "\t\tstruct v4l2_subdev_frame_interval fi = { 0 };\n"
@@ -2033,8 +2304,19 @@ if "TR10RS1_FPS_INTERVALS" not in s30:
     )
     assert gp30_old in s30, "atomisp_ioctl.c g_parm needle not found"
     s30 = s30.replace(gp30_old, gp30_new, 1)
+
+    sp30_old = "\tasd->high_speed_mode = false;\n\tswitch (parm->parm.capture.capturemode) {"
+    sp30_new = (
+        "\trval = atomisp_select_vdev_input(vdev);\n"
+        "\tif (rval)\n"
+        "\t\treturn rval;\n\n"
+        "\tasd->high_speed_mode = false;\n"
+        "\tswitch (parm->parm.capture.capturemode) {"
+    )
+    assert sp30_old in s30, "atomisp_ioctl.c s_parm needle not found"
+    s30 = s30.replace(sp30_old, sp30_new, 1)
     open(p30, "w", encoding="utf-8", newline="\n").write(s30)
-    print("Patched drivers/staging/media/atomisp/pci/atomisp_ioctl.c (enum_frameintervals + g_parm FPS)")
+    print("Patched drivers/staging/media/atomisp/pci/atomisp_ioctl.c (per-node select + enum_frameintervals + g_parm FPS)")
 
 # 31) ISP2400 default white balance (ia_css_wb.host.c): compensate raw Bayer green cast in hardware
 p31 = "drivers/staging/media/atomisp/pci/isp/kernels/wb/wb_1.0/ia_css_wb.host.c"
@@ -2063,6 +2345,48 @@ if "TR10RS1_WB_TUNING" not in s31:
     s31 = s31.replace(wb31_old, wb31_new, 1)
     open(p31, "w", encoding="utf-8", newline="\n").write(s31)
     print("Patched drivers/staging/media/atomisp/pci/isp/kernels/wb/wb_1.0/ia_css_wb.host.c (AWB balance)")
+
+# 32) AtomISP HMM allocator (hmm_bo.c): alloc_pages_bulk_array() skips page-cache reclaim in 6.6
+#     and fails when MemFree is low (~19MB) despite ~450MB MemAvailable on 1GB RAM TR10RS1.
+#     Use GFP_KERNEL + alloc_page() reclaim loop fallback for any remaining pages.
+p32 = "drivers/staging/media/atomisp/pci/hmm/hmm_bo.c"
+s32 = open(p32, "r", encoding="utf-8").read()
+if "TR10RS1_HMM_RECLAIM" not in s32:
+    hm32_old = (
+        "static int alloc_private_pages(struct hmm_buffer_object *bo)\n"
+        "{\n"
+        "\tconst gfp_t gfp = __GFP_NOWARN | __GFP_RECLAIM | __GFP_FS;\n"
+        "\tint ret;\n\n"
+        "\tret = alloc_pages_bulk_array(gfp, bo->pgnr, bo->pages);\n"
+        "\tif (ret != bo->pgnr) {\n"
+        "\t\tfree_pages_bulk_array(ret, bo->pages);\n"
+        "\t\tdev_err(atomisp_dev, \"alloc_pages_bulk_array() failed\\n\");\n"
+        "\t\treturn -ENOMEM;\n"
+        "\t}\n"
+    )
+    hm32_new = (
+        "static int alloc_private_pages(struct hmm_buffer_object *bo)\n"
+        "{\n"
+        "\t/* TR10RS1_HMM_RECLAIM: use GFP_KERNEL + alloc_page() fallback so page cache is reclaimed on 1GB RAM */\n"
+        "\tconst gfp_t gfp = GFP_KERNEL | __GFP_NOWARN;\n"
+        "\tunsigned long filled;\n"
+        "\tint ret;\n\n"
+        "\tfilled = alloc_pages_bulk_array(gfp, bo->pgnr, bo->pages);\n"
+        "\twhile (filled < bo->pgnr) {\n"
+        "\t\tbo->pages[filled] = alloc_page(gfp);\n"
+        "\t\tif (!bo->pages[filled]) {\n"
+        "\t\t\tfree_pages_bulk_array(filled, bo->pages);\n"
+        "\t\t\tdev_err(atomisp_dev, \"alloc_pages_bulk_array() failed (%lu/%u)\\n\",\n"
+        "\t\t\t\tfilled, (unsigned int)bo->pgnr);\n"
+        "\t\t\treturn -ENOMEM;\n"
+        "\t\t}\n"
+        "\t\tfilled++;\n"
+        "\t}\n"
+    )
+    assert hm32_old in s32, "hmm_bo.c alloc_private_pages needle not found"
+    s32 = s32.replace(hm32_old, hm32_new, 1)
+    open(p32, "w", encoding="utf-8", newline="\n").write(s32)
+    print("Patched drivers/staging/media/atomisp/pci/hmm/hmm_bo.c (GFP_KERNEL + alloc_page reclaim fallback)")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."

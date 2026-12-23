@@ -92,7 +92,7 @@ while IFS= read -r line; do
   sudo rm -rf "$SYS_PREFIX/app/$pkg" "$SYS_PREFIX/priv-app/$pkg"
 done < "$ROOT_DIR/system_mods/debloat_list.txt"
 
-# Guaranteed removal by AndroidManifest package name (catches Terminal/DevTools/Calibration/Browser/Camera regardless of folder name)
+# Guaranteed removal by AndroidManifest package name (catches Terminal/DevTools/Calibration/Browser regardless of folder name)
 sudo python3 - "$SYS_PREFIX" <<'PY'
 import glob, os, shutil, sys, zipfile
 
@@ -104,8 +104,6 @@ ban_pkgs = [
     "org.zeroxlab.util.tscal",
     "com.android.browser",
     "org.lineageos.jelly",
-    "com.android.camera2",
-    "com.android.camera",
 ]
 ban_needles = []
 for p in ban_pkgs:
@@ -643,7 +641,7 @@ mkbootimg \
   --ramdisk_offset 0x02000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr mitigations=off quiet loglevel=0 vt.global_cursor_default=0 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 i915.fastboot=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr mitigations=off quiet loglevel=0 console=ttyS0,115200n8 vt.global_cursor_default=0 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"
