@@ -1,4 +1,4 @@
-# Overrides de hardware y optimización Android 8.1 Go para Canaima TR10RS1 (Kernel 4.19)
+# Overrides de hardware y optimización Android 8.1 Go para Canaima TR10RS1 (Kernel 6.6 LTS)
 
 # Alimenta /dev/watchdog (Intel Bay Trail iTCO_wdt armado por la BIOS; margen 40s seguro para suspensión).
 service watchdogd /sbin/watchdogd 10 40
@@ -31,16 +31,6 @@ service tr10rs1_postboot /system/bin/sh /sbin/tr10rs1_postboot.sh
     seclabel u:r:init:s0
 
 on early-init
-    # Kernel 6.6 con CONFIG_ANDROID_BINDERFS=y: montar binderfs y exponer nodos clásicos para Android 8.1 Oreo
-    mkdir /dev/binderfs 0755 root root
-    mount binder binder /dev/binderfs stats=global
-    chmod 0755 /dev/binderfs
-    chmod 0666 /dev/binderfs/binder
-    chmod 0666 /dev/binderfs/hwbinder
-    chmod 0666 /dev/binderfs/vndbinder
-    symlink /dev/binderfs/binder /dev/binder
-    symlink /dev/binderfs/hwbinder /dev/hwbinder
-    symlink /dev/binderfs/vndbinder /dev/vndbinder
     write /sys/block/zram0/comp_algorithm lz4
 
 on init

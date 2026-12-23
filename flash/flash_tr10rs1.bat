@@ -351,7 +351,7 @@ call :run_fb flash boot "%IMG_BOOT%"
 if errorlevel 1 goto :fail
 call :run_fb erase system
 if errorlevel 1 goto :fail
-call :run_fb flash system "%IMG_SYSTEM%"
+call :run_fb -S 256M flash system "%IMG_SYSTEM%"
 if errorlevel 1 goto :fail
 
 set "IN_CRITICAL=0"

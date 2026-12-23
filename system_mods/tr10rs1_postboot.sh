@@ -26,27 +26,12 @@ if [ -n "$UDC" ]; then
     fi
 fi
 
-# 2) Diagnóstico temporal Fase 1 (Kernel 6.6) en /dev/tty0 a los 12s si Android aún no completó el arranque
-(
-    sleep 12
-    if [ "$(getprop sys.boot_completed)" != "1" ]; then
-        {
-            echo ""
-            echo "=== TR10RS1 6.6 BOOT DIAG (t=12s) ==="
-            echo "K=$(uname -r) UDC=$(ls /sys/class/udc 2>/dev/null | tr '\n' ' ') G1=$(cat /config/usb_gadget/g1/UDC 2>/dev/null)"
-            echo "sf=$(getprop init.svc.surfaceflinger) zyg=$(getprop init.svc.zygote) anim=$(getprop init.svc.bootanim) adbd=$(getprop init.svc.adbd) wdt=$(getprop init.svc.watchdogd)"
-            echo "--- MOUNTS ---"
-            mount | grep -E " /system| /data| /cache| /config" | head -n 6
-            echo "--- DEVS ---"
-            ls -d /dev/dri/* /dev/ashmem /dev/binder /dev/hwbinder /dev/vndbinder /dev/watchdog* 2>&1 | tr '\n' ' '; echo ""
-            echo "--- PROCS ---"
-            ps -A 2>/dev/null | grep -E "surfaceflinger|zygote|servicemanager|hwservicemanager|gralloc|composer|watchdog|adbd|vold" | head -n 10
-            echo "--- LOGCAT ERRORS ---"
-            logcat -d 2>/dev/null | grep -E " E | F |FATAL|surfaceflinger|gralloc|hwcomposer|zygote|binder|ashmem|EGL|drm|i965" | tail -n 22
-            echo "=== END DIAG ==="
-        } > /dev/tty0 2>&1
-    fi
-) &
+# 2) Cargar módulos de cámara AtomISP2400 + sensores OV2680 / GC0310 tras montar /system/lib/firmware
+if [ ! -e /dev/video0 ]; then
+    modprobe ov2680 2>/dev/null || true
+    modprobe atomisp-gc0310 2>/dev/null || true
+    modprobe atomisp 2>/dev/null || true
+fi
 
 i=0
 while [ $i -lt 60 ]; do

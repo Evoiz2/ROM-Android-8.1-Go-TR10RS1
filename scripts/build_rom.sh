@@ -342,6 +342,26 @@ find "$KERNEL_OUT/modules/lib/modules" -name "*.ko" -exec strip --strip-unneeded
 sudo rm -rf "$SYS_PREFIX/lib/modules/"4.19* "$SYS_PREFIX/lib/modules/"6.6*
 sudo cp -a "$KERNEL_OUT/modules/lib/modules/"* "$SYS_PREFIX/lib/modules/"
 
+# Install official Intel AtomISP ISP2400B0 firmware (irci_stable_candrpv_0415_20150423_1753) for Kernel 6.6 atomisp
+echo "Installing Intel AtomISP ISP2400B0 firmware (shisp_2400b0_v21.bin)..."
+ISP_FW_SHA256="3847b95fb9f1f8352c595ba7394d55b33176751372baae17f89aa483ec02a21b"
+ISP_FW_TMP="$WORK_DIR/shisp_2400b0_v21.bin"
+rm -f "$ISP_FW_TMP"
+curl -fL --retry 5 --retry-delay 3 --retry-all-errors \
+  "https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/intel/ipu/shisp_2400b0_v21.bin" \
+  -o "$ISP_FW_TMP" || \
+curl -fL --retry 5 --retry-delay 3 --retry-all-errors \
+  "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/intel/ipu/shisp_2400b0_v21.bin" \
+  -o "$ISP_FW_TMP"
+echo "${ISP_FW_SHA256}  ${ISP_FW_TMP}" | sha256sum -c -
+sudo mkdir -p "$SYS_PREFIX/lib/firmware/intel/ipu" "$SYS_PREFIX/etc/firmware"
+sudo cp "$ISP_FW_TMP" "$SYS_PREFIX/lib/firmware/shisp_2400b0_v21.bin"
+sudo chmod 0644 "$SYS_PREFIX/lib/firmware/shisp_2400b0_v21.bin"
+sudo ln -sf /system/lib/firmware/shisp_2400b0_v21.bin "$SYS_PREFIX/etc/firmware/shisp_2400b0_v21.bin"
+sudo ln -sf /system/lib/firmware/shisp_2400b0_v21.bin "$SYS_PREFIX/lib/firmware/intel/ipu/shisp_2400b0_v21.bin"
+rm -f "$ISP_FW_TMP"
+ls -lh "$SYS_PREFIX/lib/firmware/shisp_2400b0_v21.bin" "$SYS_PREFIX/etc/firmware/shisp_2400b0_v21.bin"
+
 # Preinstall official Android-x86 8.1 Intel Houdini (armeabi-v7a Native Bridge) directly in /system
 echo "Installing Intel Houdini 8.1 (houdini8_y) for armeabi-v7a ARM translation..."
 HOUDINI_URL="http://dl.android-x86.org/houdini/8_y/houdini.sfs"
@@ -615,7 +635,7 @@ mkbootimg \
   --ramdisk_offset 0x02000000 \
   --tags_offset 0x00000100 \
   --pagesize 2048 \
-  --cmdline "nokaslr mitigations=off console=tty0 loglevel=6 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
+  --cmdline "nokaslr mitigations=off quiet loglevel=0 vt.global_cursor_default=0 reboot=efi,warm security=selinux androidboot.selinux=permissive androidboot.hardware=TR10RS1_1 ROOT=/dev/mmcblk2p15 DATA=mmcblk2p16 SETUPWIZARD=0 androidboot.spid=0000:0000:0000:0007:0000:0007 androidboot.serialno=01234567890123456789 panic=40 i915.modeset=1 drm.vblankoffdelay=1" \
   --output "$RELEASE_DIR/boot.img"
 
 cp "$ROOT_DIR/flash/partition.tbl" "$RELEASE_DIR/partition.tbl"

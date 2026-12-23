@@ -751,8 +751,20 @@ if "TR10RS1_SKIP_AEI_SUS18" not in s8:
     )
     assert q8_old in s8, "gpiolib-acpi.c gpiolib_acpi_quirks needle not found"
     s8 = s8.replace(q8_old, q8_new, 1)
+
+    req8_old = "\tdesc = acpi_request_own_gpiod(chip, agpio, 0, \"ACPI:Event\");"
+    req8_new = (
+        "\tif (!strcmp(dev_name(chip->parent), \"INT33FC:02\") && pin == 18 &&\n"
+        "\t    acpi_gpio_in_ignore_list(ignore_interrupt, dev_name(chip->parent), pin)) {\n"
+        "\t\tdev_info(chip->parent, \"TR10RS1: skipping ACPI:Event claim on OTG ID pin %u\\n\", pin);\n"
+        "\t\treturn AE_OK;\n"
+        "\t}\n\n"
+        "\tdesc = acpi_request_own_gpiod(chip, agpio, 0, \"ACPI:Event\");"
+    )
+    assert req8_old in s8, "gpiolib-acpi.c acpi_request_own_gpiod needle not found"
+    s8 = s8.replace(req8_old, req8_new, 1)
     open(p8, "w", encoding="utf-8", newline="\n").write(s8)
-    print("Patched drivers/gpio/gpiolib-acpi.c (native ignore_interrupt INT33FC:02@18 for TR10RS1)")
+    print("Patched drivers/gpio/gpiolib-acpi.c (skip ACPI:Event claim on INT33FC:02@18 for TR10RS1)")
 
 # 9) Wi-Fi RTL8723BS stability + SDIO keep power (os_intfs.c, ioctl_cfg80211.c, rtw_pwrctrl.c, sdio_intf.c, sdhci-acpi.c)
 p9a = "drivers/staging/rtl8723bs/os_dep/os_intfs.c"
@@ -956,6 +968,581 @@ if "TR10RS1_EFIBC_FASTBOOT" not in s13:
     s13 = s13.replace(efi13_old, efi13_new, 1)
     open(p13, "w", encoding="utf-8", newline="\n").write(s13)
     print("Patched drivers/firmware/efi/efibc.c")
+
+# 14) Canaima TR10RS1 cameras in x86-android-tablets (Phase 2):
+#     BIOS hides camera sensors in DSDT; register OV2680 (i2c-2 0x37, CSI port 1, 1 lane, NCORE 17 & 21)
+#     and GC0310 (i2c-2 0x21, CSI port 0, 1 lane, NCORE 16 reset & 22 pwdn), enable AXP288 P28P/P18P,
+#     configure pmc_plt_clk_0/1 at 19.2 MHz, and attach V4L2 software_node graph to PCI 0000:00:03.0.
+p14h = "drivers/platform/x86/x86-android-tablets/x86-android-tablets.h"
+s14h = open(p14h, "r", encoding="utf-8").read()
+if "canaima_tr10rs1_info" not in s14h:
+    h14_old = "extern const struct dmi_system_id x86_android_tablet_ids[];"
+    h14_new = (
+        "extern const struct x86_dev_info canaima_tr10rs1_info;\n"
+        "extern const struct dmi_system_id x86_android_tablet_ids[];"
+    )
+    assert h14_old in s14h, "x86-android-tablets.h extern needle not found"
+    s14h = s14h.replace(h14_old, h14_new, 1)
+    open(p14h, "w", encoding="utf-8", newline="\n").write(s14h)
+    print("Patched drivers/platform/x86/x86-android-tablets/x86-android-tablets.h")
+
+p14d = "drivers/platform/x86/x86-android-tablets/dmi.c"
+s14d = open(p14d, "r", encoding="utf-8").read()
+if "canaima_tr10rs1_info" not in s14d:
+    d14_old = "\t{\n\t\t/* Chuwi Hi8 (CWI509) */"
+    d14_new = (
+        "\t{\n"
+        "\t\t/* Canaima / ECS TR10RS1 (Bay Trail + AXP288 + OV2680 + GC0310) */\n"
+        "\t\t.ident = \"Canaima TR10RS1\",\n"
+        "\t\t.matches = {\n"
+        "\t\t\tDMI_EXACT_MATCH(DMI_SYS_VENDOR, \"Intel Corporation\"),\n"
+        "\t\t\tDMI_EXACT_MATCH(DMI_PRODUCT_NAME, \"BayTrail Platform\"),\n"
+        "\t\t\tDMI_EXACT_MATCH(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\"),\n"
+        "\t\t\tDMI_EXACT_MATCH(DMI_BIOS_DATE, \"01/14/2015\"),\n"
+        "\t\t},\n"
+        "\t\t.driver_data = (void *)&canaima_tr10rs1_info,\n"
+        "\t},\n"
+        "\t{\n\t\t/* Chuwi Hi8 (CWI509) */"
+    )
+    assert d14_old in s14d, "x86-android-tablets/dmi.c Chuwi Hi8 needle not found"
+    s14d = s14d.replace(d14_old, d14_new, 1)
+    open(p14d, "w", encoding="utf-8", newline="\n").write(s14d)
+    print("Patched drivers/platform/x86/x86-android-tablets/dmi.c")
+
+p14o = "drivers/platform/x86/x86-android-tablets/other.c"
+s14o = open(p14o, "r", encoding="utf-8").read()
+if "canaima_tr10rs1_info" not in s14o:
+    inc14_old = "#include <linux/platform_device.h>\n"
+    inc14_new = (
+        "#include <linux/clk.h>\n"
+        "#include <linux/clkdev.h>\n"
+        "#include <linux/pci.h>\n"
+        "#include <linux/platform_device.h>\n"
+        "#include <media/v4l2-fwnode.h>\n"
+    )
+    assert inc14_old in s14o, "x86-android-tablets/other.c include needle not found"
+    s14o = s14o.replace(inc14_old, inc14_new, 1)
+
+    tr10_block = """
+/*
+ * Canaima / ECS TR10RS1 (Bay Trail + AXP288 + AtomISP2400)
+ * BIOS hides camera sensors in DSDT; instantiate OV2680 (rear, i2c-2 0x37, CSI port 1)
+ * and GC0310 (front, i2c-2 0x21, CSI port 0) with V4L2 software_node graph,
+ * NCORE GPIOs, 19.2 MHz PMC clocks, and AXP288 P28P/P18P camera rails.
+ */
+static const struct software_node tr10rs1_isp_port0_ep_node;
+static const struct software_node tr10rs1_isp_port1_ep_node;
+static const struct software_node tr10rs1_ov2680_ep_node;
+static const struct software_node tr10rs1_gc0310_ep_node;
+
+static const u32 tr10rs1_csi_data_lanes[] = { 1 };
+static const u64 tr10rs1_ov2680_link_freqs[] = { 331200000ULL };
+
+static const struct software_node_ref_args tr10rs1_isp_port0_ref[] = {
+\tSOFTWARE_NODE_REFERENCE(&tr10rs1_gc0310_ep_node),
+};
+
+static const struct software_node_ref_args tr10rs1_isp_port1_ref[] = {
+\tSOFTWARE_NODE_REFERENCE(&tr10rs1_ov2680_ep_node),
+};
+
+static const struct software_node_ref_args tr10rs1_ov2680_ep_ref[] = {
+\tSOFTWARE_NODE_REFERENCE(&tr10rs1_isp_port1_ep_node),
+};
+
+static const struct software_node_ref_args tr10rs1_gc0310_ep_ref[] = {
+\tSOFTWARE_NODE_REFERENCE(&tr10rs1_isp_port0_ep_node),
+};
+
+static const struct property_entry tr10rs1_isp_port0_ep_props[] = {
+\tPROPERTY_ENTRY_U32_ARRAY("data-lanes", tr10rs1_csi_data_lanes),
+\tPROPERTY_ENTRY_REF_ARRAY("remote-endpoint", tr10rs1_isp_port0_ref),
+\t{ }
+};
+
+static const struct property_entry tr10rs1_isp_port1_ep_props[] = {
+\tPROPERTY_ENTRY_U32_ARRAY("data-lanes", tr10rs1_csi_data_lanes),
+\tPROPERTY_ENTRY_REF_ARRAY("remote-endpoint", tr10rs1_isp_port1_ref),
+\t{ }
+};
+
+static const struct property_entry tr10rs1_ov2680_props[] = {
+\tPROPERTY_ENTRY_U32("clock-frequency", 19200000),
+\tPROPERTY_ENTRY_U32("rotation", 0),
+\tPROPERTY_ENTRY_U32("orientation", V4L2_FWNODE_ORIENTATION_BACK),
+\t{ }
+};
+
+static const struct property_entry tr10rs1_ov2680_ep_props[] = {
+\tPROPERTY_ENTRY_U32("bus-type", V4L2_FWNODE_BUS_TYPE_CSI2_DPHY),
+\tPROPERTY_ENTRY_U32_ARRAY("data-lanes", tr10rs1_csi_data_lanes),
+\tPROPERTY_ENTRY_U64_ARRAY("link-frequencies", tr10rs1_ov2680_link_freqs),
+\tPROPERTY_ENTRY_REF_ARRAY("remote-endpoint", tr10rs1_ov2680_ep_ref),
+\t{ }
+};
+
+static const struct property_entry tr10rs1_gc0310_props[] = {
+\tPROPERTY_ENTRY_U32("clock-frequency", 19200000),
+\tPROPERTY_ENTRY_U32("rotation", 0),
+\tPROPERTY_ENTRY_U32("orientation", V4L2_FWNODE_ORIENTATION_FRONT),
+\t{ }
+};
+
+static const struct property_entry tr10rs1_gc0310_ep_props[] = {
+\tPROPERTY_ENTRY_U32("bus-type", V4L2_FWNODE_BUS_TYPE_CSI2_DPHY),
+\tPROPERTY_ENTRY_U32_ARRAY("data-lanes", tr10rs1_csi_data_lanes),
+\tPROPERTY_ENTRY_REF_ARRAY("remote-endpoint", tr10rs1_gc0310_ep_ref),
+\t{ }
+};
+
+static const struct software_node tr10rs1_isp_node = {
+\t.name = "INT33F8-ISP",
+};
+
+static const struct software_node tr10rs1_isp_port0_node = {
+\t.name = "port@0",
+\t.parent = &tr10rs1_isp_node,
+};
+
+static const struct software_node tr10rs1_isp_port0_ep_node = {
+\t.name = "endpoint@0",
+\t.parent = &tr10rs1_isp_port0_node,
+\t.properties = tr10rs1_isp_port0_ep_props,
+};
+
+static const struct software_node tr10rs1_isp_port1_node = {
+\t.name = "port@1",
+\t.parent = &tr10rs1_isp_node,
+};
+
+static const struct software_node tr10rs1_isp_port1_ep_node = {
+\t.name = "endpoint@0",
+\t.parent = &tr10rs1_isp_port1_node,
+\t.properties = tr10rs1_isp_port1_ep_props,
+};
+
+static const struct software_node tr10rs1_ov2680_node = {
+\t.name = "OVTI2680-1",
+\t.properties = tr10rs1_ov2680_props,
+};
+
+static const struct software_node tr10rs1_ov2680_port_node = {
+\t.name = "port@0",
+\t.parent = &tr10rs1_ov2680_node,
+};
+
+static const struct software_node tr10rs1_ov2680_ep_node = {
+\t.name = "endpoint@0",
+\t.parent = &tr10rs1_ov2680_port_node,
+\t.properties = tr10rs1_ov2680_ep_props,
+};
+
+static const struct software_node tr10rs1_gc0310_node = {
+\t.name = "INT0310-0",
+\t.properties = tr10rs1_gc0310_props,
+};
+
+static const struct software_node tr10rs1_gc0310_port_node = {
+\t.name = "port@0",
+\t.parent = &tr10rs1_gc0310_node,
+};
+
+static const struct software_node tr10rs1_gc0310_ep_node = {
+\t.name = "endpoint@0",
+\t.parent = &tr10rs1_gc0310_port_node,
+\t.properties = tr10rs1_gc0310_ep_props,
+};
+
+static const struct software_node * const tr10rs1_camera_swnodes[] = {
+\t&tr10rs1_isp_node,
+\t&tr10rs1_isp_port0_node,
+\t&tr10rs1_isp_port0_ep_node,
+\t&tr10rs1_isp_port1_node,
+\t&tr10rs1_isp_port1_ep_node,
+\t&tr10rs1_ov2680_node,
+\t&tr10rs1_ov2680_port_node,
+\t&tr10rs1_ov2680_ep_node,
+\t&tr10rs1_gc0310_node,
+\t&tr10rs1_gc0310_port_node,
+\t&tr10rs1_gc0310_ep_node,
+\tNULL
+};
+
+static struct gpiod_lookup_table tr10rs1_ov2680_gpios = {
+\t.dev_id = "i2c-ov2680",
+\t.table = {
+\t\tGPIO_LOOKUP("INT33FC:01", 17, "reset", GPIO_ACTIVE_LOW),
+\t\tGPIO_LOOKUP("INT33FC:01", 21, "powerdown", GPIO_ACTIVE_LOW),
+\t\t{ }
+\t},
+};
+
+static struct gpiod_lookup_table tr10rs1_gc0310_gpios = {
+\t.dev_id = "i2c-gc0310",
+\t.table = {
+\t\tGPIO_LOOKUP("INT33FC:01", 16, "reset", GPIO_ACTIVE_LOW),
+\t\tGPIO_LOOKUP("INT33FC:01", 22, "powerdown", GPIO_ACTIVE_HIGH),
+\t\t{ }
+\t},
+};
+
+static struct gpiod_lookup_table * const tr10rs1_gpios[] = {
+\t&tr10rs1_ov2680_gpios,
+\t&tr10rs1_gc0310_gpios,
+\tNULL
+};
+
+/* Writable __initdata so tr10rs1_init() can populate .fwnode after registering swnodes */
+static struct x86_i2c_client_info tr10rs1_i2c_clients[] __initdata = {
+\t{
+\t\t/* Rear camera: OmniVision OV2680 (2.0 MP, CSI port 1, 1 lane) */
+\t\t.board_info = {
+\t\t\t.type = "ov2680",
+\t\t\t.addr = 0x37,
+\t\t\t.dev_name = "ov2680",
+\t\t},
+\t\t.adapter_path = "\\\\_SB_.I2C3",
+\t}, {
+\t\t/* Front camera: GalaxyCore GC0310 (0.3 MP, CSI port 0, 1 lane) */
+\t\t.board_info = {
+\t\t\t.type = "gc0310",
+\t\t\t.addr = 0x21,
+\t\t\t.dev_name = "gc0310",
+\t\t},
+\t\t.adapter_path = "\\\\_SB_.I2C3",
+\t},
+};
+
+static void __init tr10rs1_setup_pmc_clk(const char *clk_name, const char *dev_id)
+{
+\tstruct clk *clk;
+\tint ret;
+
+\tclk = clk_get(NULL, clk_name);
+\tif (IS_ERR(clk)) {
+\t\tpr_warn("TR10RS1: failed to get %s (%ld)\\n", clk_name, PTR_ERR(clk));
+\t\treturn;
+\t}
+
+\t/* Disable first if firmware enabled it at boot so rate can be changed to 19.2 MHz */
+\tret = clk_prepare_enable(clk);
+\tif (!ret)
+\t\tclk_disable_unprepare(clk);
+\tret = clk_set_rate(clk, 19200000);
+\tif (ret)
+\t\tpr_warn("TR10RS1: failed to set %s to 19.2 MHz (%d)\\n", clk_name, ret);
+\tclk_put(clk);
+
+\tret = clk_add_alias("xvclk", dev_id, clk_name, NULL);
+\tif (ret)
+\t\tpr_warn("TR10RS1: clk_add_alias(%s -> %s) failed (%d)\\n", dev_id, clk_name, ret);
+}
+
+static int __init tr10rs1_init(void)
+{
+\tstruct fwnode_handle *isp_fwnode, *ov_fwnode, *gc_fwnode;
+\tstruct pci_dev *isp_pdev;
+\tacpi_status status;
+\tint ret;
+
+\t/* Enable AXP288 camera power rails via BIOS ACPI PowerResources (ALDO1 2.8V + ELDO2 1.8V) */
+\tstatus = acpi_evaluate_object(NULL, "\\\\_SB_.P28P._ON", NULL, NULL);
+\tif (ACPI_FAILURE(status))
+\t\tpr_warn("TR10RS1: \\\\_SB_.P28P._ON failed (%s)\\n", acpi_format_exception(status));
+\tstatus = acpi_evaluate_object(NULL, "\\\\_SB_.P18P._ON", NULL, NULL);
+\tif (ACPI_FAILURE(status))
+\t\tpr_warn("TR10RS1: \\\\_SB_.P18P._ON failed (%s)\\n", acpi_format_exception(status));
+
+\t/* Configure Bay Trail PMC camera clocks (CLK0=rear OV2680, CLK1=front GC0310) to 19.2 MHz */
+\ttr10rs1_setup_pmc_clk("pmc_plt_clk_0", "i2c-ov2680");
+\ttr10rs1_setup_pmc_clk("pmc_plt_clk_1", "i2c-gc0310");
+
+\tret = software_node_register_node_group(tr10rs1_camera_swnodes);
+\tif (ret) {
+\t\tpr_err("TR10RS1: software_node_register_node_group failed (%d)\\n", ret);
+\t\treturn ret;
+\t}
+
+\tisp_fwnode = software_node_fwnode(&tr10rs1_isp_node);
+\tov_fwnode = software_node_fwnode(&tr10rs1_ov2680_node);
+\tgc_fwnode = software_node_fwnode(&tr10rs1_gc0310_node);
+\tif (!isp_fwnode || !ov_fwnode || !gc_fwnode) {
+\t\tsoftware_node_unregister_node_group(tr10rs1_camera_swnodes);
+\t\treturn -ENODEV;
+\t}
+
+\tisp_pdev = pci_get_device(PCI_VENDOR_ID_INTEL, 0x0f38, NULL);
+\tif (isp_pdev) {
+\t\tif (!dev_fwnode(&isp_pdev->dev))
+\t\t\tdevice_set_node(&isp_pdev->dev, isp_fwnode);
+\t\telse
+\t\t\tset_secondary_fwnode(&isp_pdev->dev, isp_fwnode);
+\t\tpci_dev_put(isp_pdev);
+\t} else {
+\t\tpr_warn("TR10RS1: AtomISP PCI device 8086:0f38 not found\\n");
+\t}
+
+\ttr10rs1_i2c_clients[0].board_info.fwnode = ov_fwnode;
+\ttr10rs1_i2c_clients[1].board_info.fwnode = gc_fwnode;
+
+\tpr_info("TR10RS1: registered AtomISP2400 fwnode graph (ov2680@0x37 port1, gc0310@0x21 port0)\\n");
+\treturn 0;
+}
+
+static void tr10rs1_exit(void)
+{
+\tsoftware_node_unregister_node_group(tr10rs1_camera_swnodes);
+}
+
+const struct x86_dev_info canaima_tr10rs1_info __initconst = {
+\t.i2c_client_info = tr10rs1_i2c_clients,
+\t.i2c_client_count = ARRAY_SIZE(tr10rs1_i2c_clients),
+\t.gpiod_lookup_tables = tr10rs1_gpios,
+\t.init = tr10rs1_init,
+\t.exit = tr10rs1_exit,
+};
+"""
+    s14o = s14o.rstrip() + "\n" + tr10_block
+    open(p14o, "w", encoding="utf-8", newline="\n").write(s14o)
+    print("Patched drivers/platform/x86/x86-android-tablets/other.c for Canaima TR10RS1 cameras")
+
+# 15) OmniVision OV2680 (drivers/media/i2c/ov2680.c):
+#     Support optional second reset_gpio alongside pwdn_gpio (TR10RS1 uses both NCORE 17 & 21 active-low)
+#     and add I2C id_table so non-ACPI x86-android-tablets i2c_board_info binds cleanly.
+p15 = "drivers/media/i2c/ov2680.c"
+s15 = open(p15, "r", encoding="utf-8").read()
+if "TR10RS1_OV2680_DUAL_GPIO" not in s15:
+    st15_old = "\tstruct gpio_desc\t\t*pwdn_gpio;\n"
+    st15_new = (
+        "\tstruct gpio_desc\t\t*pwdn_gpio;\n"
+        "\tstruct gpio_desc\t\t*reset_gpio; /* TR10RS1_OV2680_DUAL_GPIO */\n"
+    )
+    assert st15_old in s15, "ov2680.c struct pwdn_gpio needle not found"
+    s15 = s15.replace(st15_old, st15_new, 1)
+
+    pu15_old = (
+        "static void ov2680_power_up(struct ov2680_dev *sensor)\n"
+        "{\n"
+        "\tif (!sensor->pwdn_gpio)\n"
+        "\t\treturn;\n\n"
+        "\tgpiod_set_value(sensor->pwdn_gpio, 0);\n"
+        "\tusleep_range(5000, 10000);\n"
+        "}\n\n"
+        "static void ov2680_power_down(struct ov2680_dev *sensor)\n"
+        "{\n"
+        "\tif (!sensor->pwdn_gpio)\n"
+        "\t\treturn;\n\n"
+        "\tgpiod_set_value(sensor->pwdn_gpio, 1);\n"
+        "\tusleep_range(5000, 10000);\n"
+        "}"
+    )
+    pu15_new = (
+        "static void ov2680_power_up(struct ov2680_dev *sensor)\n"
+        "{\n"
+        "\tif (sensor->pwdn_gpio) {\n"
+        "\t\tgpiod_set_value_cansleep(sensor->pwdn_gpio, 0);\n"
+        "\t\tusleep_range(5000, 10000);\n"
+        "\t}\n"
+        "\tif (sensor->reset_gpio) {\n"
+        "\t\tgpiod_set_value_cansleep(sensor->reset_gpio, 0);\n"
+        "\t\tusleep_range(5000, 10000);\n"
+        "\t}\n"
+        "}\n\n"
+        "static void ov2680_power_down(struct ov2680_dev *sensor)\n"
+        "{\n"
+        "\tif (sensor->reset_gpio)\n"
+        "\t\tgpiod_set_value_cansleep(sensor->reset_gpio, 1);\n"
+        "\tif (sensor->pwdn_gpio)\n"
+        "\t\tgpiod_set_value_cansleep(sensor->pwdn_gpio, 1);\n"
+        "\tif (sensor->pwdn_gpio || sensor->reset_gpio)\n"
+        "\t\tusleep_range(5000, 10000);\n"
+        "}"
+    )
+    assert pu15_old in s15, "ov2680.c power_up/down needle not found"
+    s15 = s15.replace(pu15_old, pu15_new, 1)
+
+    dt15_old = (
+        "\tgpio = devm_gpiod_get_optional(dev, \"powerdown\", GPIOD_OUT_HIGH);\n"
+        "\tif (!gpio)\n"
+        "\t\tgpio = devm_gpiod_get_optional(dev, \"reset\", GPIOD_OUT_HIGH);\n\n"
+        "\tret = PTR_ERR_OR_ZERO(gpio);\n"
+        "\tif (ret < 0) {\n"
+        "\t\tdev_dbg(dev, \"error while getting reset gpio: %d\\n\", ret);\n"
+        "\t\tgoto out_free_bus_cfg;\n"
+        "\t}\n\n"
+        "\tsensor->pwdn_gpio = gpio;"
+    )
+    dt15_new = (
+        "\tgpio = devm_gpiod_get_optional(dev, \"powerdown\", GPIOD_OUT_HIGH);\n"
+        "\tret = PTR_ERR_OR_ZERO(gpio);\n"
+        "\tif (ret < 0) {\n"
+        "\t\tdev_dbg(dev, \"error while getting powerdown gpio: %d\\n\", ret);\n"
+        "\t\tgoto out_free_bus_cfg;\n"
+        "\t}\n"
+        "\tsensor->pwdn_gpio = gpio;\n\n"
+        "\tgpio = devm_gpiod_get_optional(dev, \"reset\", GPIOD_OUT_HIGH);\n"
+        "\tret = PTR_ERR_OR_ZERO(gpio);\n"
+        "\tif (ret < 0) {\n"
+        "\t\tdev_dbg(dev, \"error while getting reset gpio: %d\\n\", ret);\n"
+        "\t\tgoto out_free_bus_cfg;\n"
+        "\t}\n"
+        "\tif (!sensor->pwdn_gpio)\n"
+        "\t\tsensor->pwdn_gpio = gpio;\n"
+        "\telse\n"
+        "\t\tsensor->reset_gpio = gpio;"
+    )
+    assert dt15_old in s15, "ov2680.c parse_dt gpio needle not found"
+    s15 = s15.replace(dt15_old, dt15_new, 1)
+
+    drv15_old = (
+        "static struct i2c_driver ov2680_i2c_driver = {\n"
+        "\t.driver = {\n"
+        "\t\t.name  = \"ov2680\",\n"
+        "\t\t.pm = pm_sleep_ptr(&ov2680_pm_ops),\n"
+        "\t\t.of_match_table\t= ov2680_dt_ids,\n"
+        "\t\t.acpi_match_table = ov2680_acpi_ids,\n"
+        "\t},\n"
+        "\t.probe\t\t= ov2680_probe,\n"
+        "\t.remove\t\t= ov2680_remove,\n"
+        "};"
+    )
+    drv15_new = (
+        "static const struct i2c_device_id ov2680_id[] = {\n"
+        "\t{ \"ov2680\" },\n"
+        "\t{ /* sentinel */ }\n"
+        "};\n"
+        "MODULE_DEVICE_TABLE(i2c, ov2680_id);\n\n"
+        "static struct i2c_driver ov2680_i2c_driver = {\n"
+        "\t.driver = {\n"
+        "\t\t.name  = \"ov2680\",\n"
+        "\t\t.pm = pm_sleep_ptr(&ov2680_pm_ops),\n"
+        "\t\t.of_match_table\t= ov2680_dt_ids,\n"
+        "\t\t.acpi_match_table = ov2680_acpi_ids,\n"
+        "\t},\n"
+        "\t.id_table\t= ov2680_id,\n"
+        "\t.probe\t\t= ov2680_probe,\n"
+        "\t.remove\t\t= ov2680_remove,\n"
+        "};"
+    )
+    assert drv15_old in s15, "ov2680.c i2c_driver needle not found"
+    s15 = s15.replace(drv15_old, drv15_new, 1)
+    open(p15, "w", encoding="utf-8", newline="\n").write(s15)
+    print("Patched drivers/media/i2c/ov2680.c (dual reset+pwdn GPIO + i2c id_table)")
+
+# 16) GalaxyCore GC0310 (drivers/staging/media/atomisp/i2c/atomisp-gc0310.c):
+#     Enable optional xvclk (pmc_plt_clk_1 at 19.2 MHz) on resume/suspend and add i2c id_table
+#     so non-ACPI x86-android-tablets i2c_board_info binds cleanly.
+p16 = "drivers/staging/media/atomisp/i2c/atomisp-gc0310.c"
+s16 = open(p16, "r", encoding="utf-8").read()
+if "TR10RS1_GC0310_XVCLK" not in s16:
+    inc16_old = "#include <linux/delay.h>\n"
+    inc16_new = (
+        "#include <linux/clk.h>\n"
+        "#include <linux/delay.h>\n"
+    )
+    assert inc16_old in s16, "atomisp-gc0310.c include needle not found"
+    s16 = s16.replace(inc16_old, inc16_new, 1)
+
+    st16_old = "\tstruct gpio_desc *powerdown;\n"
+    st16_new = (
+        "\tstruct gpio_desc *powerdown;\n"
+        "\tstruct clk *xvclk; /* TR10RS1_GC0310_XVCLK */\n"
+    )
+    assert st16_old in s16, "atomisp-gc0310.c struct powerdown needle not found"
+    s16 = s16.replace(st16_old, st16_new, 1)
+
+    prb16_old = "\tmutex_init(&dev->input_lock);\n"
+    prb16_new = (
+        "\tdev->xvclk = devm_clk_get_optional(&client->dev, \"xvclk\");\n"
+        "\tif (IS_ERR(dev->xvclk)) {\n"
+        "\t\tfwnode_handle_put(dev->ep_fwnode);\n"
+        "\t\treturn dev_err_probe(&client->dev, PTR_ERR(dev->xvclk), \"getting xvclk\\n\");\n"
+        "\t}\n\n"
+        "\tmutex_init(&dev->input_lock);\n"
+    )
+    assert prb16_old in s16, "atomisp-gc0310.c mutex_init needle not found"
+    s16 = s16.replace(prb16_old, prb16_new, 1)
+
+    pm16_old = (
+        "static int gc0310_suspend(struct device *dev)\n"
+        "{\n"
+        "\tstruct v4l2_subdev *sd = dev_get_drvdata(dev);\n"
+        "\tstruct gc0310_device *gc0310_dev = to_gc0310_sensor(sd);\n\n"
+        "\tgpiod_set_value_cansleep(gc0310_dev->powerdown, 1);\n"
+        "\tgpiod_set_value_cansleep(gc0310_dev->reset, 1);\n"
+        "\treturn 0;\n"
+        "}\n\n"
+        "static int gc0310_resume(struct device *dev)\n"
+        "{\n"
+        "\tstruct v4l2_subdev *sd = dev_get_drvdata(dev);\n"
+        "\tstruct gc0310_device *gc0310_dev = to_gc0310_sensor(sd);\n\n"
+        "\tusleep_range(10000, 15000);\n"
+        "\tgpiod_set_value_cansleep(gc0310_dev->reset, 0);\n"
+        "\tusleep_range(10000, 15000);\n"
+        "\tgpiod_set_value_cansleep(gc0310_dev->powerdown, 0);\n\n"
+        "\treturn 0;\n"
+        "}"
+    )
+    pm16_new = (
+        "static int gc0310_suspend(struct device *dev)\n"
+        "{\n"
+        "\tstruct v4l2_subdev *sd = dev_get_drvdata(dev);\n"
+        "\tstruct gc0310_device *gc0310_dev = to_gc0310_sensor(sd);\n\n"
+        "\tgpiod_set_value_cansleep(gc0310_dev->powerdown, 1);\n"
+        "\tgpiod_set_value_cansleep(gc0310_dev->reset, 1);\n"
+        "\tclk_disable_unprepare(gc0310_dev->xvclk);\n"
+        "\treturn 0;\n"
+        "}\n\n"
+        "static int gc0310_resume(struct device *dev)\n"
+        "{\n"
+        "\tstruct v4l2_subdev *sd = dev_get_drvdata(dev);\n"
+        "\tstruct gc0310_device *gc0310_dev = to_gc0310_sensor(sd);\n"
+        "\tint ret;\n\n"
+        "\tret = clk_prepare_enable(gc0310_dev->xvclk);\n"
+        "\tif (ret)\n"
+        "\t\treturn ret;\n"
+        "\tusleep_range(10000, 15000);\n"
+        "\tgpiod_set_value_cansleep(gc0310_dev->reset, 0);\n"
+        "\tusleep_range(10000, 15000);\n"
+        "\tgpiod_set_value_cansleep(gc0310_dev->powerdown, 0);\n\n"
+        "\treturn 0;\n"
+        "}"
+    )
+    assert pm16_old in s16, "atomisp-gc0310.c suspend/resume needle not found"
+    s16 = s16.replace(pm16_old, pm16_new, 1)
+
+    drv16_old = (
+        "static struct i2c_driver gc0310_driver = {\n"
+        "\t.driver = {\n"
+        "\t\t.name = \"gc0310\",\n"
+        "\t\t.pm = pm_sleep_ptr(&gc0310_pm_ops),\n"
+        "\t\t.acpi_match_table = gc0310_acpi_match,\n"
+        "\t},\n"
+        "\t.probe = gc0310_probe,\n"
+        "\t.remove = gc0310_remove,\n"
+        "};"
+    )
+    drv16_new = (
+        "static const struct i2c_device_id gc0310_id[] = {\n"
+        "\t{ \"gc0310\" },\n"
+        "\t{ /* sentinel */ }\n"
+        "};\n"
+        "MODULE_DEVICE_TABLE(i2c, gc0310_id);\n\n"
+        "static struct i2c_driver gc0310_driver = {\n"
+        "\t.driver = {\n"
+        "\t\t.name = \"gc0310\",\n"
+        "\t\t.pm = pm_sleep_ptr(&gc0310_pm_ops),\n"
+        "\t\t.acpi_match_table = gc0310_acpi_match,\n"
+        "\t},\n"
+        "\t.id_table = gc0310_id,\n"
+        "\t.probe = gc0310_probe,\n"
+        "\t.remove = gc0310_remove,\n"
+        "};"
+    )
+    assert drv16_old in s16, "atomisp-gc0310.c i2c_driver needle not found"
+    s16 = s16.replace(drv16_old, drv16_new, 1)
+    open(p16, "w", encoding="utf-8", newline="\n").write(s16)
+    print("Patched drivers/staging/media/atomisp/i2c/atomisp-gc0310.c (xvclk + i2c id_table)")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
