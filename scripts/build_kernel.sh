@@ -315,7 +315,7 @@ if "TR10RS1_VLV_EDP_EXT_PWM" not in s3:
     print("Patched drivers/gpu/drm/i915/display/intel_backlight.c for Valleyview LPSS PWM0 eDP backlight")
 
 # 4) Audio bytcr_rt5640 (sound/soc/intel/boards/bytcr_rt5640.c):
-#    Native TR10RS1 DMI quirk (SSP0->AIF1, 25 MHz MCLK, IN3 diff mic) + 3.5mm HP jack on SUS GPIO 27
+#    Native TR10RS1 DMI quirk (SSP0->AIF1, 25 MHz MCLK, DMIC1 on IN1P) + 3.5mm HP jack on SUS GPIO 27
 p4 = "sound/soc/intel/boards/bytcr_rt5640.c"
 s4 = open(p4, "r", encoding="utf-8").read()
 if "TR10RS1_EXT_HP_JACK" not in s4:
@@ -343,8 +343,7 @@ if "TR10RS1_EXT_HP_JACK" not in s4:
         "\t\t\tDMI_EXACT_MATCH(DMI_PRODUCT_NAME, \"BayTrail Platform\"),\n"
         "\t\t\tDMI_MATCH(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044\"),\n"
         "\t\t},\n"
-        "\t\t.driver_data = (void *)(BYT_RT5640_IN3_MAP |\n"
-        "\t\t\t\t\tBYT_RT5640_DIFF_MIC |\n"
+        "\t\t.driver_data = (void *)(BYT_RT5640_DMIC1_MAP |\n"
         "\t\t\t\t\tBYT_RT5640_SSP0_AIF1 |\n"
         "\t\t\t\t\tBYT_RT5640_MCLK_EN |\n"
         "\t\t\t\t\tBYT_RT5640_MCLK_25MHZ),\n"
@@ -382,7 +381,7 @@ if "TR10RS1_EXT_HP_JACK" not in s4:
     assert jack4_old in s4, "bytcr_rt5640.c jack init needle not found"
     s4 = s4.replace(jack4_old, jack4_new, 1)
     open(p4, "w", encoding="utf-8", newline="\n").write(s4)
-    print("Patched sound/soc/intel/boards/bytcr_rt5640.c for TR10RS1 SSP0-AIF1 + SUS GPIO 27 jack")
+    print("Patched sound/soc/intel/boards/bytcr_rt5640.c for TR10RS1 SSP0-AIF1 + DMIC1(IN1P) + SUS GPIO 27 jack")
 
 # 5) USB Peripheral DWC3 PCI (drivers/usb/dwc3/dwc3-pci.c):
 #    (platform_bytcr_gpios cs/reset swap is already fixed upstream in 6.6!)
@@ -1657,12 +1656,12 @@ if "TR10RS1_GC0310_XVCLK" not in s16:
     s16 = s16.replace(fn16_old, fn16_new, 1)
 
     exp16_old = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_EXPOSURE, 0, 4095, 1, 1023);\n"
-    exp16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_EXPOSURE, 0, 4095, 1, 2600);\n"
+    exp16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_EXPOSURE, 0, 4095, 1, 480);\n"
     assert exp16_old in s16, "atomisp-gc0310.c exposure default needle not found"
     s16 = s16.replace(exp16_old, exp16_new, 1)
 
     gain16_old = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_GAIN, 0, 95, 1, 31);\n"
-    gain16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_GAIN, 0, 95, 1, 56);\n"
+    gain16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_GAIN, 0, 95, 1, 36);\n"
     assert gain16_old in s16, "atomisp-gc0310.c gain default needle not found"
     s16 = s16.replace(gain16_old, gain16_new, 1)
 
@@ -2332,12 +2331,12 @@ if "TR10RS1_WB_TUNING" not in s31:
         "};"
     )
     wb31_new = (
-        "/* TR10RS1_WB_TUNING: neutralize raw Bayer green cast (gr=1.0, r=1.40, b=1.50, gb=1.0) */\n"
+        "/* TR10RS1_WB_TUNING: neutralize raw Bayer green/cool cast (gr=1.0, r=1.54, b=1.42, gb=1.0) */\n"
         "const struct ia_css_wb_config default_wb_config = {\n"
         "\t1,\n"
         "\t32768,\n"
-        "\t46000,\n"
-        "\t49000,\n"
+        "\t50500,\n"
+        "\t46500,\n"
         "\t32768\n"
         "};"
     )
@@ -2345,6 +2344,36 @@ if "TR10RS1_WB_TUNING" not in s31:
     s31 = s31.replace(wb31_old, wb31_new, 1)
     open(p31, "w", encoding="utf-8", newline="\n").write(s31)
     print("Patched drivers/staging/media/atomisp/pci/isp/kernels/wb/wb_1.0/ia_css_wb.host.c (AWB balance)")
+
+# 31b) ISP2400 MACC chroma saturation (ia_css_macc_table.host.c + ia_css_macc1_5_table.host.c):
+#      Upstream defaults to 1.0x identity (4096 / 8192) leaving raw Bayer output washed-out/grayish.
+#      Boost UV chroma diagonal to 1.65x (6758 in s1.12, 13517 in s2.13) in ISP hardware (0% CPU).
+p31b = "drivers/staging/media/atomisp/pci/isp/kernels/macc/macc_1.0/ia_css_macc_table.host.c"
+s31b = open(p31b, "r", encoding="utf-8").read()
+if "TR10RS1_MACC_SAT" not in s31b:
+    assert "8192, 0, 0, 8192" in s31b and "4096, 0, 0, 4096" in s31b, "ia_css_macc_table.host.c needle not found"
+    s31b = s31b.replace(
+        "const struct ia_css_macc_table default_macc_table = {",
+        "/* TR10RS1_MACC_SAT: 1.65x hardware chroma saturation */\nconst struct ia_css_macc_table default_macc_table = {",
+        1,
+    )
+    s31b = s31b.replace("8192, 0, 0, 8192", "13517, 0, 0, 13517")
+    s31b = s31b.replace("4096, 0, 0, 4096", "6758, 0, 0, 6758")
+    open(p31b, "w", encoding="utf-8", newline="\n").write(s31b)
+    print("Patched drivers/staging/media/atomisp/pci/isp/kernels/macc/macc_1.0/ia_css_macc_table.host.c (1.65x saturation)")
+
+p31c = "drivers/staging/media/atomisp/pci/isp/kernels/macc/macc1_5/ia_css_macc1_5_table.host.c"
+s31c = open(p31c, "r", encoding="utf-8").read()
+if "TR10RS1_MACC_SAT" not in s31c:
+    assert "4096, 0, 0, 4096" in s31c, "ia_css_macc1_5_table.host.c needle not found"
+    s31c = s31c.replace(
+        "const struct ia_css_macc1_5_table default_macc1_5_table = {",
+        "/* TR10RS1_MACC_SAT: 1.65x hardware chroma saturation */\nconst struct ia_css_macc1_5_table default_macc1_5_table = {",
+        1,
+    )
+    s31c = s31c.replace("4096, 0, 0, 4096", "6758, 0, 0, 6758")
+    open(p31c, "w", encoding="utf-8", newline="\n").write(s31c)
+    print("Patched drivers/staging/media/atomisp/pci/isp/kernels/macc/macc1_5/ia_css_macc1_5_table.host.c (1.65x saturation)")
 
 # 32) AtomISP HMM allocator (hmm_bo.c): alloc_pages_bulk_array() skips page-cache reclaim in 6.6
 #     and fails when MemFree is low (~19MB) despite ~450MB MemAvailable on 1GB RAM TR10RS1.

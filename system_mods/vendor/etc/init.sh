@@ -46,12 +46,25 @@ function setup_tr10rs1_audio()
             alsa_amixer -c $c cset name='HPO MIX DAC1 Switch' on >/dev/null 2>&1
             alsa_amixer -c $c cset name='HP Playback Volume' 31,31 >/dev/null 2>&1
 
-            # 5) Internal microphone (IN3)
-            alsa_amixer -c $c cset name='RECMIXL BST3 Switch' on >/dev/null 2>&1
-            alsa_amixer -c $c cset name='RECMIXR BST3 Switch' on >/dev/null 2>&1
-            alsa_amixer -c $c cset name='Stereo ADC MIXL ADC1 Switch' on >/dev/null 2>&1
-            alsa_amixer -c $c cset name='Stereo ADC MIXR ADC1 Switch' on >/dev/null 2>&1
+            # 5) Internal digital microphone (DMIC1 on IN1P -> SSP0 modem_in -> pcm1_out)
+            alsa_amixer -c $c cset name='pcm1_out mix 0 modem_in Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='pcm1_out Gain 0 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='pcm1_out Gain 0 Volume' 0,0 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Stereo ADC2 Mux' 0 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Stereo ADC MIXL ADC1 Switch' off >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Stereo ADC MIXR ADC1 Switch' off >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Stereo ADC MIXL ADC2 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Stereo ADC MIXR ADC2 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Mono ADC L2 Mux' 0 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Mono ADC R2 Mux' 0 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Mono ADC MIXL ADC1 Switch' off >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Mono ADC MIXR ADC1 Switch' off >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Mono ADC MIXL ADC2 Switch' on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Mono ADC MIXR ADC2 Switch' on >/dev/null 2>&1
             alsa_amixer -c $c cset name='ADC Capture Switch' on,on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='ADC Capture Volume' 90,90 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Mono ADC Capture Switch' on,on >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Mono ADC Capture Volume' 85,85 >/dev/null 2>&1
             alsa_amixer -c $c cset name='Internal Mic Switch' on >/dev/null 2>&1
         fi
     done

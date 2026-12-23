@@ -54,6 +54,9 @@ while [ $i -lt 60 ]; do
             setprop persist.sys.timezone America/Caracas
             settings put global tr10rs1_go_init 3
         fi
+        # Conceder permisos de almacenamiento a Galería AOSP (Gallery3d targetSdk>=23 sin diálogo runtime)
+        pm grant com.android.gallery3d android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true
+        pm grant com.android.gallery3d android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null || true
         break
     fi
     sleep 2
@@ -116,4 +119,24 @@ if [ -r /proc/asound/card0/id ] && [ "$(cat /proc/asound/card0/id)" = "bytcrrt56
     alsa_amixer -c 0 cset name='HPO MIX HPVOL Switch' on >/dev/null 2>&1
     alsa_amixer -c 0 cset name='HPO MIX DAC1 Switch' on >/dev/null 2>&1
     alsa_amixer -c 0 cset name='HP Playback Volume' 31,31 >/dev/null 2>&1
+    # Internal digital microphone (DMIC1 on IN1P -> SSP0 modem_in -> pcm1_out)
+    alsa_amixer -c 0 cset name='pcm1_out mix 0 modem_in Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='pcm1_out Gain 0 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='pcm1_out Gain 0 Volume' 0,0 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Stereo ADC2 Mux' 0 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Stereo ADC MIXL ADC1 Switch' off >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Stereo ADC MIXR ADC1 Switch' off >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Stereo ADC MIXL ADC2 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Stereo ADC MIXR ADC2 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Mono ADC L2 Mux' 0 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Mono ADC R2 Mux' 0 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Mono ADC MIXL ADC1 Switch' off >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Mono ADC MIXR ADC1 Switch' off >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Mono ADC MIXL ADC2 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Mono ADC MIXR ADC2 Switch' on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='ADC Capture Switch' on,on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='ADC Capture Volume' 90,90 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Mono ADC Capture Switch' on,on >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Mono ADC Capture Volume' 85,85 >/dev/null 2>&1
+    alsa_amixer -c 0 cset name='Internal Mic Switch' on >/dev/null 2>&1
 fi

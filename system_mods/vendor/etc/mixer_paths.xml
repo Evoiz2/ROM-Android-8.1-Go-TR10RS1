@@ -14,6 +14,9 @@
   <ctl name="modem_out Gain 0 Volume" value="0" />
   <ctl name="modem_in Gain 0 Switch" value="1" />
   <ctl name="modem_in Gain 0 Volume" value="0" />
+  <ctl name="pcm1_out mix 0 modem_in Switch" value="1" />
+  <ctl name="pcm1_out Gain 0 Switch" value="1" />
+  <ctl name="pcm1_out Gain 0 Volume" value="0" />
 
   <!-- Digital DAC1 (AIF1 / INF1) path -->
   <ctl name="DAC MIXL INF1 Switch" value="1" />
@@ -44,12 +47,22 @@
   <ctl name="HP R Playback Switch" value="0" />
   <ctl name="Headphone Switch" value="0" />
 
-  <!-- Internal microphone (IN3 differential) -->
-  <ctl name="RECMIXL BST3 Switch" value="1" />
-  <ctl name="RECMIXR BST3 Switch" value="1" />
-  <ctl name="Stereo ADC MIXL ADC1 Switch" value="1" />
-  <ctl name="Stereo ADC MIXR ADC1 Switch" value="1" />
+  <!-- Internal digital microphone (DMIC1 on IN1P, hardware-verified on TR10RS1) -->
+  <ctl name="Stereo ADC2 Mux" value="DMIC1" />
+  <ctl name="Stereo ADC MIXL ADC1 Switch" value="0" />
+  <ctl name="Stereo ADC MIXR ADC1 Switch" value="0" />
+  <ctl name="Stereo ADC MIXL ADC2 Switch" value="1" />
+  <ctl name="Stereo ADC MIXR ADC2 Switch" value="1" />
+  <ctl name="Mono ADC L2 Mux" value="DMIC L1" />
+  <ctl name="Mono ADC R2 Mux" value="DMIC R1" />
+  <ctl name="Mono ADC MIXL ADC1 Switch" value="0" />
+  <ctl name="Mono ADC MIXR ADC1 Switch" value="0" />
+  <ctl name="Mono ADC MIXL ADC2 Switch" value="1" />
+  <ctl name="Mono ADC MIXR ADC2 Switch" value="1" />
   <ctl name="ADC Capture Switch" value="1" />
+  <ctl name="ADC Capture Volume" value="90" />
+  <ctl name="Mono ADC Capture Switch" value="1" />
+  <ctl name="Mono ADC Capture Volume" value="85" />
   <ctl name="Internal Mic Switch" value="1" />
 
   <path name="speaker">
@@ -78,21 +91,41 @@
     <ctl name="Headphone Switch" value="1" />
   </path>
 
-  <path name="main-mic-left">
-    <ctl name="RECMIXL BST3 Switch" value="1" />
-    <ctl name="RECMIXR BST3 Switch" value="1" />
-    <ctl name="Stereo ADC MIXL ADC1 Switch" value="1" />
-    <ctl name="Stereo ADC MIXR ADC1 Switch" value="1" />
+  <path name="main-mic">
+    <ctl name="pcm1_out mix 0 modem_in Switch" value="1" />
+    <ctl name="pcm1_out Gain 0 Switch" value="1" />
+    <ctl name="pcm1_out Gain 0 Volume" value="0" />
+    <ctl name="modem_in Gain 0 Switch" value="1" />
+    <ctl name="modem_in Gain 0 Volume" value="0" />
+    <ctl name="Stereo ADC2 Mux" value="DMIC1" />
+    <ctl name="Stereo ADC MIXL ADC1 Switch" value="0" />
+    <ctl name="Stereo ADC MIXR ADC1 Switch" value="0" />
+    <ctl name="Stereo ADC MIXL ADC2 Switch" value="1" />
+    <ctl name="Stereo ADC MIXR ADC2 Switch" value="1" />
+    <ctl name="Mono ADC L2 Mux" value="DMIC L1" />
+    <ctl name="Mono ADC R2 Mux" value="DMIC R1" />
+    <ctl name="Mono ADC MIXL ADC2 Switch" value="1" />
+    <ctl name="Mono ADC MIXR ADC2 Switch" value="1" />
     <ctl name="ADC Capture Switch" value="1" />
+    <ctl name="ADC Capture Volume" value="90" />
+    <ctl name="Internal Mic Switch" value="1" />
+  </path>
+
+  <path name="main-mic-left">
+    <ctl name="Stereo ADC2 Mux" value="DMIC1" />
+    <ctl name="Stereo ADC MIXL ADC2 Switch" value="1" />
+    <ctl name="Stereo ADC MIXR ADC2 Switch" value="1" />
+    <ctl name="ADC Capture Switch" value="1" />
+    <ctl name="ADC Capture Volume" value="90" />
     <ctl name="Internal Mic Switch" value="1" />
   </path>
 
   <path name="main-mic-top">
-    <ctl name="RECMIXL BST3 Switch" value="1" />
-    <ctl name="RECMIXR BST3 Switch" value="1" />
-    <ctl name="Stereo ADC MIXL ADC1 Switch" value="1" />
-    <ctl name="Stereo ADC MIXR ADC1 Switch" value="1" />
+    <ctl name="Stereo ADC2 Mux" value="DMIC1" />
+    <ctl name="Stereo ADC MIXL ADC2 Switch" value="1" />
+    <ctl name="Stereo ADC MIXR ADC2 Switch" value="1" />
     <ctl name="ADC Capture Switch" value="1" />
+    <ctl name="ADC Capture Volume" value="90" />
     <ctl name="Internal Mic Switch" value="1" />
   </path>
 </mixer>
