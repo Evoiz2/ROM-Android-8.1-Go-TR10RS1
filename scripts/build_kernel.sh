@@ -1231,10 +1231,10 @@ static struct gpiod_lookup_table * const tr10rs1_gpios[] = {
 /* Writable __initdata so tr10rs1_init() can populate .fwnode after registering swnodes */
 static struct x86_i2c_client_info tr10rs1_i2c_clients[] __initdata = {
 \t{
-\t\t/* Rear camera: OmniVision OV2680 (2.0 MP, CSI port 1, 1 lane) on ACPI I2C2 (i2c-1 in 6.6) */
+\t\t/* Rear camera: OmniVision OV2680 (2.0 MP, CSI port 1, 1 lane) on ACPI I2C2 (i2c-1 in 6.6, datasheet 0x36/0x10) */
 \t\t.board_info = {
 \t\t\t.type = "ov2680",
-\t\t\t.addr = 0x37,
+\t\t\t.addr = 0x36,
 \t\t\t.dev_name = "ov2680",
 \t\t},
 \t\t.adapter_path = "\\\\_SB_.I2C2",
@@ -1327,7 +1327,7 @@ static int __init tr10rs1_init(void)
 \ttr10rs1_i2c_clients[0].board_info.fwnode = ov_fwnode;
 \ttr10rs1_i2c_clients[1].board_info.fwnode = gc_fwnode;
 
-\tpr_info("TR10RS1: registered AtomISP2400 fwnode graph (ov2680@0x37 port1, gc0310@0x21 port0)\\n");
+\tpr_info("TR10RS1: registered AtomISP2400 fwnode graph (ov2680@0x36 port1, gc0310@0x21 port0)\\n");
 \treturn 0;
 }
 
@@ -1404,20 +1404,68 @@ if "TR10RS1_OV2680_DUAL_GPIO" not in s15:
     s15 = s15.replace(pu15_old, pu15_new, 1)
 
     clk15_old = (
+        "\tif (!sensor->pwdn_gpio) {\n"
+        "\t\tret = cci_write(sensor->regmap, OV2680_REG_SOFT_RESET, 0x01,\n"
+        "\t\t\t\tNULL);\n"
+        "\t\tif (ret != 0) {\n"
+        "\t\t\tdev_err(sensor->dev, \"sensor soft reset failed\\n\");\n"
+        "\t\t\tgoto err_disable_regulators;\n"
+        "\t\t}\n"
+        "\t\tusleep_range(1000, 2000);\n"
+        "\t} else {\n"
+        "\t\tov2680_power_down(sensor);\n"
+        "\t\tov2680_power_up(sensor);\n"
+        "\t}\n\n"
         "\tret = clk_prepare_enable(sensor->xvclk);\n"
         "\tif (ret < 0)\n"
         "\t\tgoto err_disable_regulators;\n\n"
         "\treturn 0;"
     )
     clk15_new = (
+        "\t/* TR10RS1: enable XVCLK (19.2 MHz) BEFORE releasing XSHUTDN/RESET per OV2680 datasheet */\n"
         "\tret = clk_prepare_enable(sensor->xvclk);\n"
         "\tif (ret < 0)\n"
         "\t\tgoto err_disable_regulators;\n\n"
-        "\tusleep_range(2000, 3000);\n"
+        "\tif (!sensor->pwdn_gpio) {\n"
+        "\t\tret = cci_write(sensor->regmap, OV2680_REG_SOFT_RESET, 0x01,\n"
+        "\t\t\t\tNULL);\n"
+        "\t\tif (ret != 0) {\n"
+        "\t\t\tdev_err(sensor->dev, \"sensor soft reset failed\\n\");\n"
+        "\t\t\tclk_disable_unprepare(sensor->xvclk);\n"
+        "\t\t\tgoto err_disable_regulators;\n"
+        "\t\t}\n"
+        "\t\tusleep_range(1000, 2000);\n"
+        "\t} else {\n"
+        "\t\tov2680_power_down(sensor);\n"
+        "\t\tov2680_power_up(sensor);\n"
+        "\t}\n\n"
+        "\tusleep_range(5000, 10000);\n"
         "\treturn 0;"
     )
-    assert clk15_old in s15, "ov2680.c clk_prepare_enable needle not found"
+    assert clk15_old in s15, "ov2680.c power_on/clk_prepare_enable needle not found"
     s15 = s15.replace(clk15_old, clk15_new, 1)
+
+    id15_old = (
+        "\tret = ov2680_check_id(sensor);\n"
+        "\tif (ret < 0)\n"
+        "\t\tgoto err_powerdown;"
+    )
+    id15_new = (
+        "\tret = ov2680_check_id(sensor);\n"
+        "\tif (ret == -EREMOTEIO && client->addr == 0x36) {\n"
+        "\t\t/* Try alternate OV2680 SID=1 I2C address 0x10 (8-bit 0x20) */\n"
+        "\t\tclient->addr = 0x10;\n"
+        "\t\tret = ov2680_check_id(sensor);\n"
+        "\t\tif (ret < 0)\n"
+        "\t\t\tclient->addr = 0x36;\n"
+        "\t\telse\n"
+        "\t\t\tdev_info(dev, \"TR10RS1: OV2680 detected at alternate I2C addr 0x10\\n\");\n"
+        "\t}\n"
+        "\tif (ret < 0)\n"
+        "\t\tgoto err_powerdown;"
+    )
+    assert id15_old in s15, "ov2680.c ov2680_check_id needle not found"
+    s15 = s15.replace(id15_old, id15_new, 1)
 
     dt15_old = (
         "\tgpio = devm_gpiod_get_optional(dev, \"powerdown\", GPIOD_OUT_HIGH);\n"
@@ -1583,6 +1631,11 @@ if "TR10RS1_GC0310_XVCLK" not in s16:
     )
     assert rm16_old in s16, "atomisp-gc0310.c remove needle not found"
     s16 = s16.replace(rm16_old, rm16_new, 1)
+
+    fn16_old = "\tdev->sd.fwnode = dev->ep_fwnode;\n"
+    fn16_new = "\t/* TR10RS1: Linux 6.6 v4l2-async requires device fwnode (not endpoint) for swnode subdevs */\n\tdev->sd.fwnode = dev_fwnode(&client->dev);\n"
+    assert fn16_old in s16, "atomisp-gc0310.c sd.fwnode needle not found"
+    s16 = s16.replace(fn16_old, fn16_new, 1)
 
     drv16_old = (
         "static struct i2c_driver gc0310_driver = {\n"
