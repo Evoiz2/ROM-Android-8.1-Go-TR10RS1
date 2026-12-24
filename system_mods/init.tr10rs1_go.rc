@@ -1,7 +1,7 @@
 # Overrides de hardware y optimización Android 8.1 Go para Canaima TR10RS1 (Kernel 6.6 LTS)
 
-# Alimenta /dev/watchdog (Intel Bay Trail iTCO_wdt armado por la BIOS; margen 40s seguro para suspensión).
-service watchdogd /sbin/watchdogd 10 40
+# Alimenta /dev/watchdog (Intel Bay Trail iTCO_wdt armado por la BIOS; intervalo 20s / margen 50s reduce wakeups a la mitad).
+service watchdogd /sbin/watchdogd 20 50
     class core
     seclabel u:r:watchdogd:s0
 
@@ -55,7 +55,7 @@ on boot
     write /proc/sys/vm/watermark_scale_factor 150
     write /proc/sys/vm/dirty_background_ratio 3
     write /proc/sys/vm/dirty_ratio 10
-    write /proc/sys/vm/dirty_writeback_centisecs 100
+    write /proc/sys/vm/dirty_writeback_centisecs 500
     write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
 
     # eMMC menor latencia (mq-deadline + read_ahead 64KB, cubre mmcblk0/1/2 independientemente del orden de probe)
@@ -76,10 +76,14 @@ on boot
     write /sys/devices/system/cpu/cpu3/cpufreq/scaling_max_freq 1833000
 
     # Runtime PM PCI Bay Trail para permitir S0i3 profundo (evita calentamiento y drenaje en suspensión)
+    write /sys/bus/pci/devices/0000:00:02.0/power/control auto
+    write /sys/bus/pci/devices/0000:00:03.0/power/control auto
     write /sys/bus/pci/devices/0000:00:14.0/power/control auto
     write /sys/bus/pci/devices/0000:00:16.0/power/control auto
     write /sys/bus/pci/devices/0000:00:1a.0/power/control auto
     write /sys/bus/pci/devices/0000:00:1f.0/power/control auto
+    # Desactivar wakeup en botón Home GPIO (event6 / gpio-keys.2.auto) para evitar aborts falsos de s2idle
+    write /sys/devices/platform/INTCFD9:00/gpio-keys.2.auto/power/wakeup disabled
 
     # Tuning TCP Wi-Fi de fábrica TR10RS1 (evita estrangulamiento a ~20 KB/s en RTL8723BS)
     write /proc/sys/net/ipv4/tcp_limit_output_bytes 393216

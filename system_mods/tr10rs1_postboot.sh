@@ -40,7 +40,7 @@ while [ $i -lt 60 ]; do
         settings put global adb_enabled 1
         settings put global development_settings_enabled 1
         settings put global enable_freeform_support 0
-        if [ "$(settings get global tr10rs1_go_init)" != "3" ]; then
+        if [ "$(settings get global tr10rs1_go_init)" != "4" ]; then
             # Escalas > 0 evitan el bug de Recents vacío en Android 8.1 Go manteniendo transiciones rápidas
             settings put global window_animation_scale 0.25
             settings put global transition_animation_scale 0.25
@@ -49,10 +49,11 @@ while [ $i -lt 60 ]; do
             settings put secure screensaver_enabled 0
             settings put global wifi_networks_available_notification_on 0
             settings put global wifi_sleep_policy 2
+            settings put global device_idle_constants "light_after_inactive_to=120000,light_pre_idle_to=180000,light_idle_to=300000,inactive_to=300000,sensing_to=60000,locating_to=15000,motion_inactive_to=180000,idle_after_inactive_to=300000"
             settings put system screen_off_timeout 60000
             settings put system accelerometer_rotation 1
             setprop persist.sys.timezone America/Caracas
-            settings put global tr10rs1_go_init 3
+            settings put global tr10rs1_go_init 4
         fi
         # Conceder permisos de almacenamiento a Galería AOSP (Gallery3d targetSdk>=23 sin diálogo runtime)
         pm grant com.android.gallery3d android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true
@@ -65,9 +66,9 @@ while [ $i -lt 60 ]; do
     i=$((i + 1))
 done
 
-# Reasegurar ADB TCP 5555 + USB, Intel Houdini (ARMv7) y desactivar power_save de Wi-Fi
+# Reasegurar ADB TCP 5555 + USB e Intel Houdini (ARMv7); Wi-Fi usa r8723bs SmartPS
 setprop service.adb.tcp.port 5555
-iw dev wlan0 set power_save off 2>/dev/null || true
+echo disabled > /sys/devices/platform/INTCFD9:00/gpio-keys.2.auto/power/wakeup 2>/dev/null || true
 if [ "$(getprop persist.sys.nativebridge)" != "1" ]; then
     setprop persist.sys.nativebridge 1
 fi
