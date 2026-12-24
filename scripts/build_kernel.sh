@@ -1672,14 +1672,20 @@ if "TR10RS1_GC0310_XVCLK" not in s16:
     s16 = s16.replace(fn16_old, fn16_new, 1)
 
     exp16_old = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_EXPOSURE, 0, 4095, 1, 1023);\n"
-    exp16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_EXPOSURE, 0, 4095, 1, 480);\n"
+    exp16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_EXPOSURE, 0, 4095, 1, 496);\n"
     assert exp16_old in s16, "atomisp-gc0310.c exposure default needle not found"
     s16 = s16.replace(exp16_old, exp16_new, 1)
 
+    # Keep gain <= 31 (gain+32 < 64) so gc0310_gain_set() stays in low-noise again=0x0 instead of noisy again=0x2!
     gain16_old = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_GAIN, 0, 95, 1, 31);\n"
-    gain16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_GAIN, 0, 95, 1, 36);\n"
+    gain16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_GAIN, 0, 95, 1, 20);\n"
     assert gain16_old in s16, "atomisp-gc0310.c gain default needle not found"
     s16 = s16.replace(gain16_old, gain16_new, 1)
+
+    gg16_old = "\t{ 0x70, 0x70 }, /* 70 //80//global gain */\n"
+    gg16_new = "\t{ 0x70, 0x54 }, /* TR10RS1: lower global gain (1.31x vs 1.75x) to reduce VGA sensor noise */\n"
+    assert gg16_old in s16, "atomisp-gc0310.c global gain 0x70 needle not found"
+    s16 = s16.replace(gg16_old, gg16_new, 1)
 
     drv16_old = (
         "static struct i2c_driver gc0310_driver = {\n"
@@ -2594,6 +2600,80 @@ if "TR10RS1_AXP288_FG_CAL" not in s34:
     s34 = s34.replace(fg34_old, fg34_new, 1)
     open(p34, "w", encoding="utf-8", newline="\n").write(s34)
     print("Patched drivers/power/supply/axp288_fuel_gauge.c (TR10RS1 RS1_TCL_8100 OCV + 6456mAh DES_CAP)")
+
+# 35) ISP2400 hardware noise reduction (BNR + YNR + CNR1 + CNR2 + gentler EE sharpening):
+#     Upstream defaults leave CNR1/CNR2 chroma denoise OFF (0), YNR weak (8192), and EE sharpening
+#     aggressive (gain=8192, threshold=128) which magnifies VGA GC0310 grain. Enable balanced
+#     hardware denoise in ISP2400 silicon (0% CPU cost, improves both front GC0310 and rear OV2680).
+p35a = "drivers/staging/media/atomisp/pci/isp/kernels/ynr/ynr_1.0/ia_css_ynr.host.c"
+s35a = open(p35a, "r", encoding="utf-8").read()
+if "TR10RS1_ISP_DENOISE" not in s35a:
+    nr35_old = (
+        "const struct ia_css_nr_config default_nr_config = {\n"
+        "\t16384,\n"
+        "\t8192,\n"
+        "\t1280,\n"
+        "\t0,\n"
+        "\t0\n"
+        "};\n\n"
+        "const struct ia_css_ee_config default_ee_config = {\n"
+        "\t8192,\n"
+        "\t128,\n"
+        "\t2048\n"
+        "};"
+    )
+    nr35_new = (
+        "/* TR10RS1_ISP_DENOISE: stronger BNR/YNR + enable CNR1 chroma coring + avoid sharpening grain */\n"
+        "const struct ia_css_nr_config default_nr_config = {\n"
+        "\t32768,\n"
+        "\t28672,\n"
+        "\t1280,\n"
+        "\t1024,\n"
+        "\t1024\n"
+        "};\n\n"
+        "const struct ia_css_ee_config default_ee_config = {\n"
+        "\t3072,\n"
+        "\t1024,\n"
+        "\t512\n"
+        "};"
+    )
+    assert nr35_old in s35a, "ia_css_ynr.host.c default_nr_config needle not found"
+    s35a = s35a.replace(nr35_old, nr35_new, 1)
+    open(p35a, "w", encoding="utf-8", newline="\n").write(s35a)
+    print("Patched drivers/staging/media/atomisp/pci/isp/kernels/ynr/ynr_1.0/ia_css_ynr.host.c (BNR/YNR/CNR1/EE)")
+
+p35b = "drivers/staging/media/atomisp/pci/isp/kernels/cnr/cnr_2/ia_css_cnr2.host.c"
+s35b = open(p35b, "r", encoding="utf-8").read()
+if "TR10RS1_ISP_CNR2" not in s35b:
+    cnr35_old = (
+        "const struct ia_css_cnr_config default_cnr_config = {\n"
+        "\t0,\n"
+        "\t0,\n"
+        "\t100,\n"
+        "\t100,\n"
+        "\t100,\n"
+        "\t50,\n"
+        "\t50,\n"
+        "\t50\n"
+        "};"
+    )
+    cnr35_new = (
+        "/* TR10RS1_ISP_CNR2: enable still-capture chroma noise coring (U/V = 128) */\n"
+        "const struct ia_css_cnr_config default_cnr_config = {\n"
+        "\t128,\n"
+        "\t128,\n"
+        "\t100,\n"
+        "\t100,\n"
+        "\t100,\n"
+        "\t50,\n"
+        "\t50,\n"
+        "\t50\n"
+        "};"
+    )
+    assert cnr35_old in s35b, "ia_css_cnr2.host.c default_cnr_config needle not found"
+    s35b = s35b.replace(cnr35_old, cnr35_new, 1)
+    open(p35b, "w", encoding="utf-8", newline="\n").write(s35b)
+    print("Patched drivers/staging/media/atomisp/pci/isp/kernels/cnr/cnr_2/ia_css_cnr2.host.c (CNR2 chroma coring)")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
