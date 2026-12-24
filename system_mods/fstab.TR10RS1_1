@@ -1,16 +1,10 @@
-# Android 8.1 Go fstab para Canaima TR10RS1 (Kernel 4.19 LTS + ZRAM LZ4)
-# En kernel 4.19 Bay Trail, la eMMC interna (80860F14:00) aparece como mmcblk2 (mmc0=SD, mmc1=SDIO Wi-Fi).
-# /system (mmcblk2p15) y /data (mmcblk2p16) los monta el initrd de android-x86 (ROOT= / DATA= en cmdline).
-# NO montar mmcblk2p12 en /config: Android 8.1 usa /config como configfs (sdcardfs + USB ADB).
+# Android 8.1 Go fstab para Canaima TR10RS1 (Kernel 6.6 LTS + ZRAM LZ4)
+# En kernel 6.6 Bay Trail, la eMMC interna (80860F14:00) aparece como mmcblk0/1/2 según orden de probe.
+# /system (p15) y /data (p16) los monta el initrd de android-x86 (ROOT= / DATA= en cmdline).
+# NO montar p12 en /config: Android 8.1 usa /config como configfs (sdcardfs + USB ADB).
 none			/cache		tmpfs	nosuid,nodev,noatime,size=64m	defaults
 
-/dev/block/zram0	none		swap	defaults								zramsize=536870912,max_comp_streams=4
-
-/devices/*/usb*/*		auto	auto	defaults		voldmanaged=usb:auto,encryptable=userdata
-/devices/*/*sdmmc*/*		auto	auto	defaults		voldmanaged=sdcard1:auto,encryptable=userdata
-/devices/*/80860F14:01/mmc_*	auto	auto	defaults		voldmanaged=sdcard1:auto,encryptable=userdata
-
-/dev/block/zram0	none		swap	defaults								zramsize=536870912,max_comp_streams=4
+/dev/block/zram0	none		swap	defaults								zramsize=671088640,max_comp_streams=4
 
 /devices/*/usb*/*		auto	auto	defaults		voldmanaged=usb:auto,encryptable=userdata
 /devices/*/*sdmmc*/*		auto	auto	defaults		voldmanaged=sdcard1:auto,encryptable=userdata

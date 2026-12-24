@@ -168,3 +168,44 @@ CONFIG_VIDEO_ATOMISP=m
 # CONFIG_INTEL_ATOMISP2_PM is not set
 CONFIG_VIDEO_OV2680=m
 CONFIG_VIDEO_ATOMISP_GC0310=m
+
+# --- Optimización segura CPU/RAM/Peso (Intel Atom Z3735F Bay Trail, 1 GB RAM) ---
+CONFIG_MATOM=y
+# CONFIG_AUDIT is not set
+# CONFIG_AUDITSYSCALL is not set
+# CONFIG_KPROBES is not set
+# CONFIG_PROFILING is not set
+# CONFIG_KVM is not set
+# CONFIG_KVM_INTEL is not set
+# CONFIG_INPUT_PCSPKR is not set
+# CONFIG_INPUT_JOYDEV is not set
+# CONFIG_MAC_EMUMOUSEBTN is not set
+# CONFIG_SND_SOF_TOPLEVEL is not set
+# CONFIG_SND_HDA_INTEL is not set
+# CONFIG_SND_SOC_RT5645 is not set
+# CONFIG_SND_SOC_RT5651 is not set
+# CONFIG_SND_SOC_RT5670 is not set
+# CONFIG_SND_SOC_AMD_ACP is not set
+# CONFIG_BT_HCIBTUSB is not set
+# CONFIG_NET_VENDOR_INTEL is not set
+# CONFIG_NET_VENDOR_REALTEK is not set
+# CONFIG_NET_VENDOR_BROADCOM is not set
+# CONFIG_WLAN_VENDOR_INTEL is not set
+# CONFIG_WLAN_VENDOR_ATH is not set
+# CONFIG_WLAN_VENDOR_BROADCOM is not set
+# CONFIG_WLAN_VENDOR_REALTEK is not set
+# CONFIG_WLAN_VENDOR_MEDIATEK is not set
+# CONFIG_WLAN_VENDOR_MARVELL is not set
+# CONFIG_WLAN_VENDOR_RALINK is not set
+# CONFIG_WLAN_VENDOR_TI is not set
+# CONFIG_HYPERV is not set
+# CONFIG_ARCNET is not set
+# CONFIG_IEEE802154 is not set
+# CONFIG_VMXNET3 is not set
+# CONFIG_VIRTIO_NET is not set
+# CONFIG_BONDING is not set
+# CONFIG_TEAM is not set
+# CONFIG_BTRFS_FS is not set
+# CONFIG_XFS_FS is not set
+# CONFIG_NFS_FS is not set
+# CONFIG_CIFS is not set

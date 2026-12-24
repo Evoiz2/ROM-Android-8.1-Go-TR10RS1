@@ -360,6 +360,41 @@ sudo ln -sf /system/lib/firmware/shisp_2400b0_v21.bin "$SYS_PREFIX/lib/firmware/
 rm -f "$ISP_FW_TMP"
 ls -lh "$SYS_PREFIX/lib/firmware/shisp_2400b0_v21.bin" "$SYS_PREFIX/etc/firmware/shisp_2400b0_v21.bin"
 
+# Safe size trim: remove unused firmware (not present on TR10RS1), ART debug libs, and i915_dri.so (~170 MB saved)
+echo "Trimming unused firmware and debug libraries for TR10RS1..."
+sudo rm -rf \
+  "$SYS_PREFIX/lib/firmware/amdgpu" \
+  "$SYS_PREFIX/lib/firmware/netronome" \
+  "$SYS_PREFIX/lib/firmware/brcm" \
+  "$SYS_PREFIX/lib/firmware/ath10k" \
+  "$SYS_PREFIX/lib/firmware/mrvl" \
+  "$SYS_PREFIX/lib/firmware/radeon" \
+  "$SYS_PREFIX/lib/firmware/cypress" \
+  "$SYS_PREFIX/lib/firmware/liquidio" \
+  "$SYS_PREFIX/lib/firmware/ti-connectivity" \
+  "$SYS_PREFIX/lib/firmware/cxgb4" \
+  "$SYS_PREFIX/lib/firmware/qed" \
+  "$SYS_PREFIX/lib/firmware/nvidia" \
+  "$SYS_PREFIX/lib/firmware/libertas" \
+  "$SYS_PREFIX/lib/firmware/"iwlwifi-* \
+  "$SYS_PREFIX/lib/firmware/phanfw.bin" \
+  "$SYS_PREFIX/lib/firmware/intel/"dsp_fw_* \
+  "$SYS_PREFIX/lib/firmware/intel/"ibt-* \
+  "$SYS_PREFIX/lib/firmware/intel/ipts" \
+  "$SYS_PREFIX/lib/libartd.so" \
+  "$SYS_PREFIX/lib/libartd-compiler.so" \
+  "$SYS_PREFIX/lib/libLLVM90.so" \
+  "$SYS_PREFIX/vendor/lib/hw/vulkan.radv.so" \
+  "$SYS_PREFIX/vendor/lib/dri/gallium_dri.so" \
+  "$SYS_PREFIX/vendor/lib/dri/iris_dri.so" \
+  "$SYS_PREFIX/vendor/lib/dri/nouveau_dri.so" \
+  "$SYS_PREFIX/vendor/lib/dri/r300_dri.so" \
+  "$SYS_PREFIX/vendor/lib/dri/r600_dri.so" \
+  "$SYS_PREFIX/vendor/lib/dri/radeonsi_dri.so" \
+  "$SYS_PREFIX/vendor/lib/dri/virtio_gpu_dri.so" \
+  "$SYS_PREFIX/vendor/lib/dri/vmwgfx_dri.so" \
+  "$SYS_PREFIX/vendor/lib/dri/i915_dri.so"
+
 # Preinstall official Android-x86 8.1 Intel Houdini (armeabi-v7a Native Bridge) directly in /system
 echo "Installing Intel Houdini 8.1 (houdini8_y) for armeabi-v7a ARM translation..."
 HOUDINI_URL="http://dl.android-x86.org/houdini/8_y/houdini.sfs"

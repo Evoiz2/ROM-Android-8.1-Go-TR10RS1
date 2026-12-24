@@ -24,8 +24,8 @@ ro.lmk.critical_upgrade=true
 ro.lmk.upgrade_pressure=60
 ro.lmk.downgrade_pressure=100
 ro.lmk.kill_heaviest_task=false
-ro.sys.fw.bg_apps_limit=8
-ro.config.max_starting_bg=4
+ro.sys.fw.bg_apps_limit=5
+ro.config.max_starting_bg=2
 ro.sys.sdcardfs=false
 
 # --- ART / Dalvik Heap (1 GB RAM) ---
@@ -37,7 +37,7 @@ dalvik.vm.heapminfree=512k
 dalvik.vm.heapmaxfree=4m
 dalvik.vm.dex2oat-threads=2
 dalvik.vm.image-dex2oat-threads=2
-dalvik.vm.boot-dex2oat-threads=4
+dalvik.vm.boot-dex2oat-threads=3
 dalvik.vm.background-dex2oat-threads=1
 
 # --- Estrategia de compilación ART (Go) ---
@@ -77,3 +77,6 @@ sleep.state=mem
 # --- Cámaras nativas AtomISP2400 (0=trasera OV2680 /dev/video0, 1=frontal GC0310 /dev/video1) ---
 hal.camera.0=0,0
 hal.camera.1=1,0
+
+# --- Video decode (VAAPI i965 H.264): descartar frames tardíos para mantener fluidez A/V ---
+sys.media.vdec.drop=1
