@@ -1218,7 +1218,7 @@ static const struct software_node tr10rs1_gc0310_ep_node = {
 \t.properties = tr10rs1_gc0310_ep_props,
 };
 
-static const struct software_node * const tr10rs1_camera_swnodes[] = {
+static const struct software_node *tr10rs1_camera_swnodes[] = {
 \t&tr10rs1_isp_node,
 \t&tr10rs1_isp_port0_node,
 \t&tr10rs1_isp_port0_ep_node,
