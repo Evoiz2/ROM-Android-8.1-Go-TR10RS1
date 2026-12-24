@@ -222,6 +222,29 @@ sudo cp "$ROOT_DIR/system_mods/vendor/etc/fg_config_xpwr.bin" "$SYS_PREFIX/vendo
 sudo chmod 0755 "$SYS_PREFIX/vendor/etc/init.sh"
 sudo chmod 0644 "$SYS_PREFIX/vendor/etc/mixer_paths.xml" "$SYS_PREFIX/etc/mixer_paths.xml" "$SYS_PREFIX/vendor/etc/fg_config_xpwr.bin"
 
+# Fix Intel Bay Trail SST audio XRUN death-loop (slow-motion video + garbled speaker audio):
+# Bay Trail sst-mfld-platform rounds period_size 512 -> 528 (11ms, multiple of 48 frames), so
+# 2 HW periods = 1056 frames > audio.primary.x86.so default start_threshold=1024. After any XRUN,
+# writing 1 AudioFlinger chunk (1024 frames) starts DMA immediately and SST advances hw_ptr to
+# 1056 > 1024 -> repeating -EPIPE every 184ms. Raising start_threshold to 2048 (2 chunks = 42.7ms)
+# ensures 2048 > 1056 frames are queued before DMA trigger.
+sudo python3 - "$SYS_PREFIX/lib/hw/audio.primary.x86.so" <<'PY'
+import os, struct, sys
+
+so_path = sys.argv[1]
+assert os.path.isfile(so_path), f"audio HAL not found: {so_path}"
+data = bytearray(open(so_path, "rb").read())
+old = struct.pack("<10I", 2, 48000, 512, 8, 0, 1024, 0, 0, 0, 0)
+new = struct.pack("<10I", 2, 48000, 512, 8, 0, 2048, 0, 0, 0, 0)
+cnt = data.count(old)
+assert cnt == 1, f"Expected 1 pcm_config match in {so_path}, found {cnt}"
+off = data.index(old)
+data[off : off + len(old)] = new
+open(so_path, "wb").write(data)
+os.chmod(so_path, 0o644)
+print(f"Patched audio.primary.x86.so pcm_config start_threshold 1024 -> 2048 (offset {hex(off)})")
+PY
+
 # Goodix GT9271 firmware config, factory RTL8723BS BT fw+config (from TR10RS1 4.4.4/6.0), & IDC touch profiles
 sudo mkdir -p "$SYS_PREFIX/lib/firmware/rtl_bt" "$SYS_PREFIX/etc/firmware/rtl_bt" "$SYS_PREFIX/vendor/firmware/rtl_bt"
 for fw_dir in "$SYS_PREFIX/lib/firmware/rtl_bt" "$SYS_PREFIX/etc/firmware/rtl_bt" "$SYS_PREFIX/vendor/firmware/rtl_bt"; do
