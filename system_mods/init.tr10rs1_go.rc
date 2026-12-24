@@ -84,8 +84,6 @@ on boot
     write /sys/bus/pci/devices/0000:00:16.0/power/control auto
     write /sys/bus/pci/devices/0000:00:1a.0/power/control auto
     write /sys/bus/pci/devices/0000:00:1f.0/power/control auto
-    # Desactivar wakeup en botón Home GPIO (event6 / gpio-keys.2.auto) para evitar aborts falsos de s2idle
-    write /sys/devices/platform/INTCFD9:00/gpio-keys.2.auto/power/wakeup disabled
 
     # Tuning TCP Wi-Fi de fábrica TR10RS1 (evita estrangulamiento a ~20 KB/s en RTL8723BS)
     write /proc/sys/net/ipv4/tcp_limit_output_bytes 393216

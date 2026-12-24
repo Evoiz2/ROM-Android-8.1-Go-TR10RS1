@@ -13,6 +13,8 @@ AURORA_URL="${AURORA_URL:-https://f-droid.org/repo/com.aurora.store_76.apk}"
 VIA_URL="${VIA_URL:-https://res.viayoo.com/v1/via-release.apk}"
 VIA_FALLBACK_URL="${VIA_FALLBACK_URL:-https://web.archive.org/web/2026id_/https://res.viayoo.com/v1/via-release.apk}"
 NEWPIPE_URL="${NEWPIPE_URL:-https://github.com/TeamNewPipe/NewPipe/releases/download/v0.29.3/NewPipe_v0.29.3.apk}"
+OPENLAUNCHER_URL="${OPENLAUNCHER_URL:-https://f-droid.org/repo/com.benny.openlauncher_42.apk}"
+OPENLAUNCHER_FALLBACK_URL="${OPENLAUNCHER_FALLBACK_URL:-https://f-droid.org/archive/com.benny.openlauncher_42.apk}"
 MICROG_GMS_URL="${MICROG_GMS_URL:-https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.google.android.gms-252432036.apk}"
 MICROG_COMPANION_URL="${MICROG_COMPANION_URL:-https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.android.vending-84022636.apk}"
 MICROG_GSF_URL="${MICROG_GSF_URL:-https://github.com/microg/GsfProxy/releases/download/v0.1.0/GsfProxy.apk}"
@@ -47,6 +49,11 @@ if [ ! -s "$DL_DIR/ViaBrowser.apk" ]; then
 fi
 if [ ! -s "$DL_DIR/NewPipe.apk" ]; then
   curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/NewPipe.apk" "$NEWPIPE_URL"
+fi
+if [ ! -s "$DL_DIR/OpenLauncher.apk" ]; then
+  curl -fL --retry 3 --retry-delay 3 --retry-all-errors --connect-timeout 15 --max-time 120 -A "Mozilla/5.0" -o "$DL_DIR/OpenLauncher.apk" "$OPENLAUNCHER_URL" \
+    || curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 180 -A "Mozilla/5.0" -o "$DL_DIR/OpenLauncher.apk" "$OPENLAUNCHER_FALLBACK_URL"
+  unzip -tq "$DL_DIR/OpenLauncher.apk" >/dev/null
 fi
 if [ ! -s "$DL_DIR/GmsCore.apk" ]; then
   curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/GmsCore.apk" "$MICROG_GMS_URL"
@@ -146,25 +153,27 @@ for g in GmsCore Phonesky GoogleServicesFramework GoogleLoginService SetupWizard
   fi
 done
 
-# Install official Google Android System WebView (x86, Android 8.0+), Aurora Store, Via Browser, NewPipe & microG (3 modules)
+# Install official Google Android System WebView (x86, Android 8.0+), Aurora Store, Via Browser, NewPipe, OpenLauncher & microG (3 modules)
 sudo mkdir -p "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/AuroraStore" \
-              "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" \
+              "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" "$SYS_PREFIX/app/OpenLauncher" \
               "$SYS_PREFIX/priv-app/GmsCore" "$SYS_PREFIX/priv-app/Phonesky" "$SYS_PREFIX/priv-app/GsfProxy" \
               "$SYS_PREFIX/etc/permissions" "$SYS_PREFIX/etc/sysconfig"
 sudo cp "$DL_DIR/GoogleWebView_x86.apk" "$SYS_PREFIX/app/webview/webview.apk"
 sudo cp "$DL_DIR/AuroraStore.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk"
 sudo cp "$DL_DIR/ViaBrowser.apk" "$SYS_PREFIX/app/ViaBrowser/ViaBrowser.apk"
 sudo cp "$DL_DIR/NewPipe.apk" "$SYS_PREFIX/app/NewPipe/NewPipe.apk"
+sudo cp "$DL_DIR/OpenLauncher.apk" "$SYS_PREFIX/app/OpenLauncher/OpenLauncher.apk"
 sudo cp "$DL_DIR/GmsCore.apk" "$SYS_PREFIX/priv-app/GmsCore/GmsCore.apk"
 sudo cp "$DL_DIR/Phonesky.apk" "$SYS_PREFIX/priv-app/Phonesky/Phonesky.apk"
 sudo cp "$DL_DIR/GsfProxy.apk" "$SYS_PREFIX/priv-app/GsfProxy/GsfProxy.apk"
 sudo cp "$ROOT_DIR/system_mods/etc/permissions/privapp-permissions-microg.xml" "$SYS_PREFIX/etc/permissions/privapp-permissions-microg.xml"
 sudo cp "$ROOT_DIR/system_mods/etc/sysconfig/microg.xml" "$SYS_PREFIX/etc/sysconfig/microg.xml"
 sudo chmod 0755 "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/AuroraStore" \
-                "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" \
+                "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" "$SYS_PREFIX/app/OpenLauncher" \
                 "$SYS_PREFIX/priv-app/GmsCore" "$SYS_PREFIX/priv-app/Phonesky" "$SYS_PREFIX/priv-app/GsfProxy"
 sudo chmod 0644 "$SYS_PREFIX/app/webview/webview.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk" \
                 "$SYS_PREFIX/app/ViaBrowser/ViaBrowser.apk" "$SYS_PREFIX/app/NewPipe/NewPipe.apk" \
+                "$SYS_PREFIX/app/OpenLauncher/OpenLauncher.apk" \
                 "$SYS_PREFIX/priv-app/GmsCore/GmsCore.apk" "$SYS_PREFIX/priv-app/Phonesky/Phonesky.apk" "$SYS_PREFIX/priv-app/GsfProxy/GsfProxy.apk" \
                 "$SYS_PREFIX/etc/permissions/privapp-permissions-microg.xml" "$SYS_PREFIX/etc/sysconfig/microg.xml"
 
@@ -254,6 +263,29 @@ for fw_dir in "$SYS_PREFIX/lib/firmware/rtl_bt" "$SYS_PREFIX/etc/firmware/rtl_bt
 done
 # Remove powerbtnd binary so Android Power Button (duplicate KEY_POWER on LNXPWRBN) never spawns
 sudo rm -f "$SYS_PREFIX/bin/powerbtnd" "$SYS_PREFIX/vendor/bin/powerbtnd" "$SYS_PREFIX/etc/init/powerbtnd.rc" "$SYS_PREFIX/vendor/etc/init/powerbtnd.rc"
+# Disable daemons for nonexistent TR10RS1 hardware (no cellular modem, no GPS chip, no cable TV CAS, stub thermalserviced)
+sudo rm -f \
+  "$SYS_PREFIX/vendor/etc/init/rild.rc" \
+  "$SYS_PREFIX/vendor/etc/init/android.hardware.gnss@1.0-service.rc" \
+  "$SYS_PREFIX/vendor/etc/init/android.hardware.cas@1.0-service.rc" \
+  "$SYS_PREFIX/etc/init/thermalservice.rc"
+# Cleanly drop gnss & cas HAL entries from vendor/manifest.xml so hwservicemanager never waits on them
+sudo python3 - "$SYS_PREFIX/vendor/manifest.xml" <<'PY'
+import os, re, sys
+p = sys.argv[1]
+if os.path.isfile(p):
+    s = open(p, "r", encoding="utf-8").read()
+    new_s = re.sub(
+        r"\s*<hal\b[^>]*>\s*<name>android\.hardware\.(?:gnss|cas)</name>.*?</hal>",
+        "",
+        s,
+        flags=re.S,
+    )
+    if new_s != s:
+        open(p, "w", encoding="utf-8", newline="\n").write(new_s)
+        os.chmod(p, 0o644)
+        print(f"Removed unused gnss/cas HAL entries from {p}")
+PY
 # Remove android-x86 freeform/floating-window feature permission so Recents stays clean
 sudo rm -f "$SYS_PREFIX/etc/permissions/android.software.freeform_window_management.xml"
 # Advertise Android USB Host API capability (for Micro-USB wired keyboards & OTG peripherals)
@@ -603,7 +635,7 @@ sudo python3 - <<'PY'
 import glob
 for p in sorted(glob.glob("./*.rc")):
     lines = open(p, "r", encoding="utf-8", errors="replace").readlines()
-    if not any("powerbtnd" in l for l in lines):
+    if not any(("powerbtnd" in l or "wpa_supplicant -dd" in l) for l in lines):
         continue
     out = []
     in_pbtnd = False
@@ -618,8 +650,10 @@ for p in sorted(glob.glob("./*.rc")):
                 continue
             in_pbtnd = False
         out.append(line)
+    # Strip verbose -dd debug flag from wpa_supplicant to save RAM, CPU wakeups, and logd churn
+    out = [l.replace("wpa_supplicant -dd", "wpa_supplicant") for l in out]
     open(p, "w", encoding="utf-8", newline="\n").writelines(out)
-    print(f"Disabled powerbtnd in ramdisk {p}")
+    print(f"Disabled powerbtnd & stripped wpa_supplicant -dd in ramdisk {p}")
 PY
 echo "=== Base init RC ($BASE_INIT_RC) mount/fs lines ==="
 sudo grep -nE "on fs|mount_all|fstab" ./init.TR10RS1_1.rc || echo "(no mount_all in $BASE_INIT_RC)"

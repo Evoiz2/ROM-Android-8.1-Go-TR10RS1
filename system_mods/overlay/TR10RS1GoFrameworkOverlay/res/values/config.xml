@@ -17,6 +17,6 @@
     <bool name="config_freeformWindowManagement">false</bool>
     <bool name="config_supportsMultiWindow">false</bool>
 
-    <!-- Miniaturas de Recents en baja resolución (0.35 ahorra RAM y evita tarjetas en blanco) -->
-    <item name="config_highResTaskSnapshotScale" format="float" type="dimen">0.35</item>
+    <!-- Miniaturas de Recents en baja resolución (0.25 ahorra RAM y evita tarjetas en blanco) -->
+    <item name="config_highResTaskSnapshotScale" format="float" type="dimen">0.25</item>
 </resources>

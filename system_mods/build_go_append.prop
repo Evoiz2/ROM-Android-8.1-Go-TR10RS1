@@ -47,14 +47,16 @@ pm.dexopt.shared=quicken
 
 # --- HWUI & SurfaceFlinger (Bay Trail Gen7 + 1280x800 + 1 GB RAM) ---
 ro.surface_flinger.use_color_management=false
-ro.hwui.texture_cache_size=24
-ro.hwui.layer_cache_size=16
-ro.hwui.r_buffer_cache_size=4
-ro.hwui.path_cache_size=16
-ro.hwui.drop_shadow_cache_size=4
+ro.hwui.texture_cache_size=16
+ro.hwui.layer_cache_size=8
+ro.hwui.r_buffer_cache_size=2
+ro.hwui.path_cache_size=8
+ro.hwui.drop_shadow_cache_size=2
 ro.hwui.gradient_cache_size=0.5
-ro.hwui.text_small_cache_width=1024
-ro.hwui.text_small_cache_height=512
+ro.hwui.text_small_cache_width=512
+ro.hwui.text_small_cache_height=256
+ro.hwui.text_large_cache_width=1024
+ro.hwui.text_large_cache_height=512
 
 # --- WebView, Logs & Depuración (ADB abierto sin RSA para depuración de hardware) ---
 persist.sys.webview.vmsize=160000000

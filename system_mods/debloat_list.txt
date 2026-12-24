@@ -76,3 +76,7 @@ RSSReader
 Eleven
 Calendar
 CalendarProvider
+Launcher3
+PicoTts
+NotePad
+PartnerBookmarksProvider

@@ -523,10 +523,11 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
     st7_new = (
         "\tunsigned int previous_cable;\n"
         "\tbool vbus_attach;\n"
-        "\t/* TR10RS1_USB_OTG_HOST: SUS1 D+/D- mux, SUS18 ID pin, NCORE15 5V VBUS boost */\n"
+        "\t/* TR10RS1_USB_OTG_HOST: SUS1 D+/D- mux, SUS18 ID pin, NCORE15 5V VBUS boost, SUS26 red CHG LED gate */\n"
         "\tstruct gpio_desc *otg_mux;\n"
         "\tstruct gpio_desc *otg_id;\n"
         "\tstruct gpio_desc *otg_vbus;\n"
+        "\tstruct gpio_desc *chg_led_off;\n"
         "\tint otg_id_irq;\n"
         "\tbool otg_host_active;\n"
         "\tstruct delayed_work mux_check_work;\n"
@@ -538,6 +539,7 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\t\tGPIO_LOOKUP(\"INT33FC:02\", 1, \"otg-mux\", GPIO_ACTIVE_HIGH),\n"
         "\t\tGPIO_LOOKUP(\"INT33FC:02\", 18, \"otg-id\", GPIO_ACTIVE_HIGH),\n"
         "\t\tGPIO_LOOKUP(\"INT33FC:01\", 15, \"otg-vbus\", GPIO_ACTIVE_HIGH),\n"
+        "\t\tGPIO_LOOKUP(\"INT33FC:02\", 26, \"chg-led-off\", GPIO_ACTIVE_HIGH),\n"
         "\t\t{}\n"
         "\t},\n"
         "};\n"
@@ -614,11 +616,13 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\t\t\t\tinfo->previous_cable = EXTCON_NONE;\n"
         "\t\t\t}\n"
         "\t\t\tpm_relax(info->dev);\n"
+        "\t\t\t/* TR10RS1: pull SUS GPIO 26 (charging_status_pin, active-LOW) HIGH before 5V boost so red LED stays OFF */\n"
+        "\t\t\tif (info->chg_led_off)\n"
+        "\t\t\t\tgpiod_set_value_cansleep(info->chg_led_off, 1);\n"
         "\t\t\tif (!iosf_mbi_block_punit_i2c_access()) {\n"
-        "\t\t\t\t/* TR10RS1: disconnect VBUS path, disable charger, and force CHGLED OFF (Hi-Z) while 5V OTG boost is active */\n"
+        "\t\t\t\t/* TR10RS1: disconnect VBUS path & disable charger while 5V OTG boost is active */\n"
         "\t\t\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), BIT(7));\n"
         "\t\t\t\tregmap_update_bits(info->regmap, AXP20X_CHRG_CTRL1, BIT(7), 0);\n"
-        "\t\t\t\tregmap_update_bits(info->regmap, AXP20X_OFF_CTRL, GENMASK(5, 3), 0);\n"
         "\t\t\t\tiosf_mbi_unblock_punit_i2c_access();\n"
         "\t\t\t}\n"
         "\t\t\tif (info->otg_mux)\n"
@@ -627,8 +631,10 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\t\t\t\tgpiod_set_value_cansleep(info->otg_vbus, 1);\n"
         "\t\t\tusleep_range(15000, 20000);\n"
         "\t\t\textcon_set_state_sync(info->edev, EXTCON_USB_HOST, true);\n"
-        "\t\t\tdev_info(info->dev, \"TR10RS1: OTG Host attached (SUS18=0) -> MUX=0 (xHCI), 5V VBUS ON, CHGLED OFF\\n\");\n"
+        "\t\t\tdev_info(info->dev, \"TR10RS1: OTG Host attached (SUS18=0) -> MUX=0 (xHCI), 5V VBUS ON, red LED OFF (SUS26=1)\\n\");\n"
         "\t\t} else {\n"
+        "\t\t\tif (info->chg_led_off)\n"
+        "\t\t\t\tgpiod_set_value_cansleep(info->chg_led_off, 1);\n"
         "\t\t\tif (info->otg_mux)\n"
         "\t\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
         "\t\t\tif (info->otg_vbus)\n"
@@ -640,16 +646,17 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\t\t\tgpiod_set_value_cansleep(info->otg_vbus, 0);\n"
         "\t\tmsleep(50);\n"
         "\t\tif (!iosf_mbi_block_punit_i2c_access()) {\n"
-        "\t\t\t/* TR10RS1: restore VBUS path, re-enable charger, and restore automatic hardware CHGLED (bit 3 = 1) */\n"
+        "\t\t\t/* TR10RS1: restore VBUS path & re-enable charger after 5V OTG boost turns off */\n"
         "\t\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), 0);\n"
         "\t\t\tregmap_update_bits(info->regmap, AXP20X_CHRG_CTRL1, BIT(7), BIT(7));\n"
-        "\t\t\tregmap_update_bits(info->regmap, AXP20X_OFF_CTRL, GENMASK(5, 3), BIT(3));\n"
         "\t\t\tiosf_mbi_unblock_punit_i2c_access();\n"
         "\t\t}\n"
+        "\t\tif (info->chg_led_off)\n"
+        "\t\t\tgpiod_set_value_cansleep(info->chg_led_off, 0);\n"
         "\t\tinfo->otg_host_active = false;\n"
         "\t\tif (info->otg_mux)\n"
         "\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
-        "\t\tdev_info(info->dev, \"TR10RS1: OTG Host detached (SUS18=1) -> 5V VBUS OFF, CHGLED auto\\n\");\n"
+        "\t\tdev_info(info->dev, \"TR10RS1: OTG Host detached (SUS18=1) -> 5V VBUS OFF, red LED auto (SUS26=0)\\n\");\n"
         "\t\tschedule_delayed_work(&info->mux_check_work, msecs_to_jiffies(300));\n"
         "\t}\n"
         "}\n\n"
@@ -686,10 +693,11 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\tcancel_delayed_work_sync(&info->otg_id_work);\n"
         "\tif (info->otg_vbus)\n"
         "\t\tgpiod_set_value_cansleep(info->otg_vbus, 0);\n"
+        "\tif (info->chg_led_off)\n"
+        "\t\tgpiod_set_value_cansleep(info->chg_led_off, 0);\n"
         "\tif (info->otg_host_active && !iosf_mbi_block_punit_i2c_access()) {\n"
         "\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), 0);\n"
         "\t\tregmap_update_bits(info->regmap, AXP20X_CHRG_CTRL1, BIT(7), BIT(7));\n"
-        "\t\tregmap_update_bits(info->regmap, AXP20X_OFF_CTRL, GENMASK(5, 3), BIT(3));\n"
         "\t\tiosf_mbi_unblock_punit_i2c_access();\n"
         "\t}\n"
         "}\n\n"
@@ -736,9 +744,17 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\t\t\tdev_warn(dev, \"TR10RS1: otg-vbus unavailable (%ld)\\n\", PTR_ERR(info->otg_vbus));\n"
         "\t\t\tinfo->otg_vbus = NULL;\n"
         "\t\t}\n"
+        "\t\tinfo->chg_led_off = devm_gpiod_get_optional(dev, \"chg-led-off\", GPIOD_OUT_LOW);\n"
+        "\t\tif (IS_ERR(info->chg_led_off)) {\n"
+        "\t\t\tif (PTR_ERR(info->chg_led_off) == -EPROBE_DEFER)\n"
+        "\t\t\t\treturn -EPROBE_DEFER;\n"
+        "\t\t\tdev_warn(dev, \"TR10RS1: chg-led-off (SUS26) unavailable (%ld)\\n\", PTR_ERR(info->chg_led_off));\n"
+        "\t\t\tinfo->chg_led_off = NULL;\n"
+        "\t\t}\n"
         "\t\tif (info->otg_mux)\n"
-        "\t\t\tdev_info(dev, \"TR10RS1: USB MUX (SUS1) ok, OTG ID (SUS18)=%s, 5V VBUS (NCORE15)=%s\\n\",\n"
-        "\t\t\t\t info->otg_id ? \"ok\" : \"none\", info->otg_vbus ? \"ok\" : \"none\");\n"
+        "\t\t\tdev_info(dev, \"TR10RS1: USB MUX (SUS1) ok, OTG ID (SUS18)=%s, 5V VBUS (NCORE15)=%s, LED gate (SUS26)=%s\\n\",\n"
+        "\t\t\t\t info->otg_id ? \"ok\" : \"none\", info->otg_vbus ? \"ok\" : \"none\",\n"
+        "\t\t\t\t info->chg_led_off ? \"ok\" : \"none\");\n"
         "\t}\n\n"
         "\tret = iosf_mbi_block_punit_i2c_access();\n"
         "\tif (ret < 0)\n"
@@ -833,45 +849,16 @@ if "TR10RS1_SKIP_AEI_SUS18" not in s8:
     open(p8, "w", encoding="utf-8", newline="\n").write(s8)
     print("Patched drivers/gpio/gpiolib-acpi.c (skip ACPI:Event claim on INT33FC:02@18 for TR10RS1)")
 
-# 9) Wi-Fi RTL8723BS stability + SmartPS + SDIO keep power (os_intfs.c, sdio_intf.c, sdhci-acpi.c)
+# 9) Wi-Fi RTL8723BS stability + SDIO keep power (os_intfs.c, ioctl_cfg80211.c, rtw_pwrctrl.c, sdio_intf.c, sdhci-acpi.c)
 p9a = "drivers/staging/rtl8723bs/os_dep/os_intfs.c"
 s9a = open(p9a, "r", encoding="utf-8").read()
 if "TR10RS1_WIFI_RESUME_FIX" not in s9a:
     for old, new in [
+        ("static int rtw_power_mgnt = 1;", "static int rtw_power_mgnt = 0;"),
+        ("static int rtw_ips_mode = IPS_NORMAL;", "static int rtw_ips_mode = IPS_NONE;"),
+        ("static int rtw_smart_ps = 2;", "static int rtw_smart_ps = 0;"),
         ("static int rtw_antdiv_cfg = 1;", "static int rtw_antdiv_cfg = 0;"),
         ("static uint rtw_max_roaming_times = 2;", "static uint rtw_max_roaming_times = 0;"),
-        (
-            "\tif (check_fwstate(pmlmepriv, WIFI_STATION_STATE) && check_fwstate(pmlmepriv, _FW_LINKED)) {\n"
-            "\t\trtw_disassoc_cmd(padapter, 0, false);\n"
-            "\t\t/* s2-2.  indicate disconnect to os */\n"
-            "\t\trtw_indicate_disconnect(padapter);\n"
-            "\t}",
-            "\tif (check_fwstate(pmlmepriv, WIFI_STATION_STATE) && check_fwstate(pmlmepriv, _FW_LINKED)) {\n"
-            "\t\trtw_disassoc_cmd(padapter, 0, false);\n"
-            "\t\t/* TR10RS1: defer disconnect netlink event to resume so EPOLLWAKEUP NETLINK does not abort s2idle */\n"
-            "\t}",
-        ),
-        (
-            "\tif (check_fwstate(pmlmepriv, _FW_UNDER_LINKING)) {\n"
-            "\t\tnetdev_dbg(padapter->pnetdev, \"%s: fw_under_linking\\n\",\n"
-            "\t\t\t   __func__);\n"
-            "\t\trtw_indicate_disconnect(padapter);\n"
-            "\t}",
-            "\tif (check_fwstate(pmlmepriv, _FW_UNDER_LINKING)) {\n"
-            "\t\tnetdev_dbg(padapter->pnetdev, \"%s: fw_under_linking\\n\",\n"
-            "\t\t\t   __func__);\n"
-            "\t}",
-        ),
-        (
-            "\tif (pnetdev) {\n"
-            "\t\tnetif_carrier_off(pnetdev);\n"
-            "\t\trtw_netif_stop_queue(pnetdev);\n"
-            "\t}",
-            "\tif (pnetdev) {\n"
-            "\t\t/* TR10RS1: defer netif_carrier_off to resume to prevent RTM_NEWLINK aborting s2idle */\n"
-            "\t\trtw_netif_stop_queue(pnetdev);\n"
-            "\t}",
-        ),
         (
             "\tnetif_device_attach(pnetdev);\n\tnetif_carrier_on(pnetdev);",
             "\t/* TR10RS1_WIFI_RESUME_FIX: notify wpa_supplicant cleanly after suspend */\n"
@@ -883,7 +870,43 @@ if "TR10RS1_WIFI_RESUME_FIX" not in s9a:
         assert old in s9a, f"os_intfs.c needle not found: {old}"
         s9a = s9a.replace(old, new, 1)
     open(p9a, "w", encoding="utf-8", newline="\n").write(s9a)
-    print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c (SmartPS enabled + no NETLINK s2idle abort)")
+    print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c (stable non-LPS/non-IPS)")
+
+p9b = "drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c"
+s9b = open(p9b, "r", encoding="utf-8").read()
+if "TR10RS1_NO_CFG80211_PS" not in s9b:
+    ps9_old = (
+        "\trtw_wdev_priv->power_mgmt = enabled;\n\n"
+        "\tif (!enabled)\n"
+        "\t\tLPS_Leave(padapter, \"CFG80211_PWRMGMT\");"
+    )
+    ps9_new = (
+        "\t/* TR10RS1_NO_CFG80211_PS: keep power_mgmt=false */\n"
+        "\trtw_wdev_priv->power_mgmt = false;\n"
+        "\tLPS_Leave(padapter, \"CFG80211_PWRMGMT\");"
+    )
+    assert ps9_old in s9b, "ioctl_cfg80211.c power_mgmt needle not found"
+    s9b = s9b.replace(ps9_old, ps9_new, 1)
+    open(p9b, "w", encoding="utf-8", newline="\n").write(s9b)
+    print("Patched drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c")
+
+p9c = "drivers/staging/rtl8723bs/core/rtw_pwrctrl.c"
+s9c = open(p9c, "r", encoding="utf-8").read()
+if "TR10RS1_NO_LPS_ENTER" not in s9c:
+    lps9_old = (
+        "\tif (hal_btcoex_IsBtControlLps(padapter))\n"
+        "\t\treturn;"
+    )
+    lps9_new = (
+        "\t/* TR10RS1_NO_LPS_ENTER: disable FW LPS mode */\n"
+        "\treturn;\n"
+        "\tif (hal_btcoex_IsBtControlLps(padapter))\n"
+        "\t\treturn;"
+    )
+    assert lps9_old in s9c, "rtw_pwrctrl.c LPS_Enter needle not found"
+    s9c = s9c.replace(lps9_old, lps9_new, 1)
+    open(p9c, "w", encoding="utf-8", newline="\n").write(s9c)
+    print("Patched drivers/staging/rtl8723bs/core/rtw_pwrctrl.c")
 
 p9d = "drivers/staging/rtl8723bs/os_dep/sdio_intf.c"
 s9d = open(p9d, "r", encoding="utf-8").read()
@@ -1672,20 +1695,11 @@ if "TR10RS1_GC0310_XVCLK" not in s16:
     s16 = s16.replace(fn16_old, fn16_new, 1)
 
     exp16_old = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_EXPOSURE, 0, 4095, 1, 1023);\n"
-    exp16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_EXPOSURE, 0, 4095, 1, 496);\n"
+    exp16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_EXPOSURE, 0, 4095, 1, 480);\n"
     assert exp16_old in s16, "atomisp-gc0310.c exposure default needle not found"
     s16 = s16.replace(exp16_old, exp16_new, 1)
 
-    # Keep gain <= 31 (gain+32 < 64) so gc0310_gain_set() stays in low-noise again=0x0 instead of noisy again=0x2!
-    gain16_old = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_GAIN, 0, 95, 1, 31);\n"
-    gain16_new = "\t\tv4l2_ctrl_new_std(hdl, &ctrl_ops, V4L2_CID_GAIN, 0, 95, 1, 20);\n"
-    assert gain16_old in s16, "atomisp-gc0310.c gain default needle not found"
-    s16 = s16.replace(gain16_old, gain16_new, 1)
-
-    gg16_old = "\t{ 0x70, 0x70 }, /* 70 //80//global gain */\n"
-    gg16_new = "\t{ 0x70, 0x54 }, /* TR10RS1: lower global gain (1.31x vs 1.75x) to reduce VGA sensor noise */\n"
-    assert gg16_old in s16, "atomisp-gc0310.c global gain 0x70 needle not found"
-    s16 = s16.replace(gg16_old, gg16_new, 1)
+    # Keep upstream V4L2_CID_GAIN default (31 -> 31+32=63 < 64 stays in low-noise again=0x0) and stock reg 0x70=0x70
 
     drv16_old = (
         "static struct i2c_driver gc0310_driver = {\n"
@@ -1953,11 +1967,6 @@ if "TR10RS1_DUAL_VIDEO_NODES" not in s28b:
     assert vu28_old in s28b, "atomisp_v4l2.c video_unregister needle not found"
     s28b = s28b.replace(vu28_old, vu28_new, 1)
 
-    inc28b_old = "#include <linux/dmi.h>\n"
-    inc28b_new = "#include <linux/acpi.h>\n#include <linux/dmi.h>\n"
-    assert inc28b_old in s28b, "atomisp_v4l2.c include dmi.h needle not found"
-    s28b = s28b.replace(inc28b_old, inc28b_new, 1)
-
     vr28_old = (
         "\terr = media_create_pad_link(&isp->asd.subdev.entity, ATOMISP_SUBDEV_PAD_SOURCE,\n"
         "\t\t\t\t    &isp->asd.video_out.vdev.entity, 0, 0);\n"
@@ -1982,53 +1991,19 @@ if "TR10RS1_DUAL_VIDEO_NODES" not in s28b:
         "\t\tdev_info(isp->dev, \"TR10RS1: registered dual V4L2 nodes /dev/video%d (rear) + /dev/video%d (front)\\n\",\n"
         "\t\t\t isp->asd.video_out.vdev.num, isp->asd.video_out.vdev_front.num);\n"
         "\t}\n"
-        "\t/* TR10RS1: cut camera LDOs (P28P 2.8V + P18P 1.8V) once sensor probe completes; re-enabled on open */\n"
-        "\tif (dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\")) {\n"
-        "\t\tacpi_evaluate_object(NULL, \"\\\\_SB_.P18P._OFF\", NULL, NULL);\n"
-        "\t\tacpi_evaluate_object(NULL, \"\\\\_SB_.P28P._OFF\", NULL, NULL);\n"
-        "\t\tdev_info(isp->dev, \"TR10RS1: camera rails P28P/P18P powered off after probe (on-demand PM)\\n\");\n"
-        "\t}\n"
     )
     assert vr28_old in s28b, "atomisp_v4l2.c register_device_nodes needle not found"
     s28b = s28b.replace(vr28_old, vr28_new, 1)
     open(p28b, "w", encoding="utf-8", newline="\n").write(s28b)
-    print("Patched drivers/staging/media/atomisp/pci/atomisp_v4l2.c (dual nodes + on-demand camera rail off)")
+    print("Patched drivers/staging/media/atomisp/pci/atomisp_v4l2.c (dual nodes)")
 
 # 29) atomisp_fops.c: ref-counted multi-open (so cameraserver holding /dev/video0 never blocks /dev/video1)
-#     + atomisp_select_vdev_input() + on-demand TR10RS1 P28P/P18P camera power rails
+#     + atomisp_select_vdev_input()
 p29 = "drivers/staging/media/atomisp/pci/atomisp_fops.c"
 s29 = open(p29, "r", encoding="utf-8").read()
 if "TR10RS1_DUAL_VIDEO_NODES" not in s29:
-    inc29_old = "#include <linux/pm_runtime.h>\n"
-    inc29_new = (
-        "#include <linux/acpi.h>\n"
-        "#include <linux/delay.h>\n"
-        "#include <linux/dmi.h>\n"
-        "#include <linux/pm_runtime.h>\n"
-    )
-    assert inc29_old in s29, "atomisp_fops.c include pm_runtime.h needle not found"
-    s29 = s29.replace(inc29_old, inc29_new, 1)
-
     sel29_old = "static int atomisp_open(struct file *file)\n"
     sel29_new = (
-        "/* TR10RS1_CAM_RAILS_PM: power AXP288 ALDO1 (2.8V) + ELDO2 (1.8V) only while a camera node is open */\n"
-        "static bool tr10rs1_cam_rails_on;\n"
-        "static void tr10rs1_cam_rails_set(bool on)\n"
-        "{\n"
-        "\tif (!dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\"))\n"
-        "\t\treturn;\n"
-        "\tif (tr10rs1_cam_rails_on == on)\n"
-        "\t\treturn;\n"
-        "\tif (on) {\n"
-        "\t\tacpi_evaluate_object(NULL, \"\\\\_SB_.P28P._ON\", NULL, NULL);\n"
-        "\t\tacpi_evaluate_object(NULL, \"\\\\_SB_.P18P._ON\", NULL, NULL);\n"
-        "\t\tusleep_range(5000, 6000);\n"
-        "\t} else {\n"
-        "\t\tacpi_evaluate_object(NULL, \"\\\\_SB_.P18P._OFF\", NULL, NULL);\n"
-        "\t\tacpi_evaluate_object(NULL, \"\\\\_SB_.P28P._OFF\", NULL, NULL);\n"
-        "\t}\n"
-        "\ttr10rs1_cam_rails_on = on;\n"
-        "}\n\n"
         "/* TR10RS1_DUAL_VIDEO_NODES: switch active sensor to match /dev/video0 (rear, port 1) or /dev/video1 (front, port 0) */\n"
         "int atomisp_select_vdev_input(struct video_device *vdev)\n"
         "{\n"
@@ -2119,7 +2094,6 @@ if "TR10RS1_DUAL_VIDEO_NODES" not in s29:
         "\tatomisp_subdev_init_struct(asd);\n"
         "\t/* Ensure that a mode is set */\n"
         "\tv4l2_ctrl_s_ctrl(asd->run_mode, ATOMISP_RUN_MODE_PREVIEW);\n\n"
-        "\ttr10rs1_cam_rails_set(true);\n"
         "\tret = atomisp_select_vdev_input(vdev);\n"
         "\tif (ret)\n"
         "\t\tgoto css_error;\n\n"
@@ -2127,11 +2101,6 @@ if "TR10RS1_DUAL_VIDEO_NODES" not in s29:
     )
     assert op29_old in s29, "atomisp_fops.c atomisp_open needle not found"
     s29 = s29.replace(op29_old, op29_new, 1)
-
-    ce29_old = "css_error:\n\tpm_runtime_put(vdev->v4l2_dev->dev);\n"
-    ce29_new = "css_error:\n\ttr10rs1_cam_rails_set(false);\n\tpm_runtime_put(vdev->v4l2_dev->dev);\n"
-    assert ce29_old in s29, "atomisp_fops.c css_error needle not found"
-    s29 = s29.replace(ce29_old, ce29_new, 1)
 
     rel29_old = "\tpipe->users--;\n\n\t/*"
     rel29_new = (
@@ -2156,20 +2125,8 @@ if "TR10RS1_DUAL_VIDEO_NODES" not in s29:
     )
     assert rel29_old in s29, "atomisp_fops.c atomisp_release needle not found"
     s29 = s29.replace(rel29_old, rel29_new, 1)
-
-    off29_old = (
-        "\tif (pm_runtime_put_sync(vdev->v4l2_dev->dev) < 0)\n"
-        "\t\tdev_err(isp->dev, \"Failed to power off device\\n\");\n"
-    )
-    off29_new = (
-        "\tif (pm_runtime_put_sync(vdev->v4l2_dev->dev) < 0)\n"
-        "\t\tdev_err(isp->dev, \"Failed to power off device\\n\");\n"
-        "\ttr10rs1_cam_rails_set(false);\n"
-    )
-    assert off29_old in s29, "atomisp_fops.c pm_runtime_put_sync needle not found"
-    s29 = s29.replace(off29_old, off29_new, 1)
     open(p29, "w", encoding="utf-8", newline="\n").write(s29)
-    print("Patched drivers/staging/media/atomisp/pci/atomisp_fops.c (multi-open + per-node select + on-demand rails)")
+    print("Patched drivers/staging/media/atomisp/pci/atomisp_fops.c (multi-open + per-node select)")
 
 # 30) atomisp_ioctl.c: ensure active sensor matches vdev on all format/enum/parm ioctls,
 #     fix VIDIOC_ENUM_FRAMEINTERVALS (proper mbus code + g_frame_interval/30fps fallback),
@@ -2523,25 +2480,34 @@ if "TR10RS1_HMM_RECLAIM" not in s32:
     open(p32, "w", encoding="utf-8", newline="\n").write(s32)
     print("Patched drivers/staging/media/atomisp/pci/hmm/hmm_bo.c (GFP_KERNEL + alloc_page reclaim fallback)")
 
-# 33) soc_button_array.c: disable wakeup on KEY_LEFTMETA (event6 / gpio-keys.2.auto) on TR10RS1.
-#     Power button (axp20x-pek / LNXPWRBN) already wakes the tablet; gpio-keys.2.auto fires spurious
-#     wakeup events 20ms into s2idle causing repeated "Abort: Pending Wakeup Sources: event6".
+# 33) soc_button_array.c: skip invalid PNP0C40 home button (acpi_index 1, SUS GPIO 21) on TR10RS1.
+#     SUS GPIO 21 is an alt-mux pin (mux:1) floating low; creating gpio-keys.2.auto (KEY_LEFTMETA / event6)
+#     causes Android EventHub (EPOLLWAKEUP) to abort s2idle repeatedly. Volume +/- (index 2/3) and
+#     power button (axp20x-pek / LNXPWRBN) remain unaffected.
 p33 = "drivers/input/misc/soc_button_array.c"
 s33 = open(p33, "r", encoding="utf-8").read()
-if "TR10RS1_NO_HOME_WAKEUP" not in s33:
-    wk33_old = "\t\tgpio_keys[n_buttons].wakeup = info->wakeup;\n"
-    wk33_new = (
-        "\t\t/* TR10RS1_NO_HOME_WAKEUP: avoid spurious KEY_LEFTMETA (event6) s2idle aborts */\n"
-        "\t\tif (info->event_code == KEY_LEFTMETA &&\n"
-        "\t\t    dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\"))\n"
-        "\t\t\tgpio_keys[n_buttons].wakeup = false;\n"
-        "\t\telse\n"
-        "\t\t\tgpio_keys[n_buttons].wakeup = info->wakeup;\n"
+if "TR10RS1_SKIP_INVALID_HOME_BTN" not in s33:
+    wk33_old = (
+        "static const struct dmi_system_id dmi_invalid_acpi_index[] = {\n"
+        "\t{\n"
     )
-    assert wk33_old in s33, "soc_button_array.c wakeup needle not found"
+    wk33_new = (
+        "static const struct dmi_system_id dmi_invalid_acpi_index[] = {\n"
+        "\t{\n"
+        "\t\t/* TR10RS1_SKIP_INVALID_HOME_BTN: PNP0C40 home (acpi_index 1, SUS GPIO 21) is bogus mux:1 */\n"
+        "\t\t.matches = {\n"
+        "\t\t\tDMI_EXACT_MATCH(DMI_SYS_VENDOR, \"Intel Corporation\"),\n"
+        "\t\t\tDMI_EXACT_MATCH(DMI_PRODUCT_NAME, \"BayTrail Platform\"),\n"
+        "\t\t\tDMI_MATCH(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044\"),\n"
+        "\t\t},\n"
+        "\t\t.driver_data = (void *)1l,\n"
+        "\t},\n"
+        "\t{\n"
+    )
+    assert wk33_old in s33, "soc_button_array.c dmi_invalid_acpi_index needle not found"
     s33 = s33.replace(wk33_old, wk33_new, 1)
     open(p33, "w", encoding="utf-8", newline="\n").write(s33)
-    print("Patched drivers/input/misc/soc_button_array.c (disable spurious KEY_LEFTMETA wakeup on TR10RS1)")
+    print("Patched drivers/input/misc/soc_button_array.c (skip invalid PNP0C40 acpi_index 1 home button on TR10RS1)")
 
 # 34) axp288_fuel_gauge.c: program factory TR10RS1 (RS1_TCL_8100) OCV curve (0xC0..0xDF) and fix
 #     BIOS-inflated DES_CAP (7205 mAh -> 6456 mAh = 0x91 0x52) without overwriting lower auto-learned
@@ -2601,79 +2567,17 @@ if "TR10RS1_AXP288_FG_CAL" not in s34:
     open(p34, "w", encoding="utf-8", newline="\n").write(s34)
     print("Patched drivers/power/supply/axp288_fuel_gauge.c (TR10RS1 RS1_TCL_8100 OCV + 6456mAh DES_CAP)")
 
-# 35) ISP2400 hardware noise reduction (BNR + YNR + CNR1 + CNR2 + gentler EE sharpening):
-#     Upstream defaults leave CNR1/CNR2 chroma denoise OFF (0), YNR weak (8192), and EE sharpening
-#     aggressive (gain=8192, threshold=128) which magnifies VGA GC0310 grain. Enable balanced
-#     hardware denoise in ISP2400 silicon (0% CPU cost, improves both front GC0310 and rear OV2680).
-p35a = "drivers/staging/media/atomisp/pci/isp/kernels/ynr/ynr_1.0/ia_css_ynr.host.c"
-s35a = open(p35a, "r", encoding="utf-8").read()
-if "TR10RS1_ISP_DENOISE" not in s35a:
-    nr35_old = (
-        "const struct ia_css_nr_config default_nr_config = {\n"
-        "\t16384,\n"
-        "\t8192,\n"
-        "\t1280,\n"
-        "\t0,\n"
-        "\t0\n"
-        "};\n\n"
-        "const struct ia_css_ee_config default_ee_config = {\n"
-        "\t8192,\n"
-        "\t128,\n"
-        "\t2048\n"
-        "};"
-    )
-    nr35_new = (
-        "/* TR10RS1_ISP_DENOISE: stronger BNR/YNR + enable CNR1 chroma coring + avoid sharpening grain */\n"
-        "const struct ia_css_nr_config default_nr_config = {\n"
-        "\t32768,\n"
-        "\t28672,\n"
-        "\t1280,\n"
-        "\t1024,\n"
-        "\t1024\n"
-        "};\n\n"
-        "const struct ia_css_ee_config default_ee_config = {\n"
-        "\t3072,\n"
-        "\t1024,\n"
-        "\t512\n"
-        "};"
-    )
-    assert nr35_old in s35a, "ia_css_ynr.host.c default_nr_config needle not found"
-    s35a = s35a.replace(nr35_old, nr35_new, 1)
-    open(p35a, "w", encoding="utf-8", newline="\n").write(s35a)
-    print("Patched drivers/staging/media/atomisp/pci/isp/kernels/ynr/ynr_1.0/ia_css_ynr.host.c (BNR/YNR/CNR1/EE)")
-
-p35b = "drivers/staging/media/atomisp/pci/isp/kernels/cnr/cnr_2/ia_css_cnr2.host.c"
-s35b = open(p35b, "r", encoding="utf-8").read()
-if "TR10RS1_ISP_CNR2" not in s35b:
-    cnr35_old = (
-        "const struct ia_css_cnr_config default_cnr_config = {\n"
-        "\t0,\n"
-        "\t0,\n"
-        "\t100,\n"
-        "\t100,\n"
-        "\t100,\n"
-        "\t50,\n"
-        "\t50,\n"
-        "\t50\n"
-        "};"
-    )
-    cnr35_new = (
-        "/* TR10RS1_ISP_CNR2: enable still-capture chroma noise coring (U/V = 128) */\n"
-        "const struct ia_css_cnr_config default_cnr_config = {\n"
-        "\t128,\n"
-        "\t128,\n"
-        "\t100,\n"
-        "\t100,\n"
-        "\t100,\n"
-        "\t50,\n"
-        "\t50,\n"
-        "\t50\n"
-        "};"
-    )
-    assert cnr35_old in s35b, "ia_css_cnr2.host.c default_cnr_config needle not found"
-    s35b = s35b.replace(cnr35_old, cnr35_new, 1)
-    open(p35b, "w", encoding="utf-8", newline="\n").write(s35b)
-    print("Patched drivers/staging/media/atomisp/pci/isp/kernels/cnr/cnr_2/ia_css_cnr2.host.c (CNR2 chroma coring)")
+# 35) Keep Clang + ThinLTO for the entire kernel, but disable ThinLTO ONLY on the fragile staging
+#     Intel AtomISP2400 driver & sensor modules (still compiled with Clang, just without LTO reordering).
+for mk35, line35 in [
+    ("drivers/staging/media/atomisp/Makefile", "\n# TR10RS1_ATOMISP_NO_LTO: keep Clang, disable ThinLTO on staging AtomISP\nccflags-remove-y += $(CC_FLAGS_LTO)\n"),
+    ("drivers/staging/media/atomisp/i2c/Makefile", "\n# TR10RS1_ATOMISP_NO_LTO: keep Clang, disable ThinLTO on AtomISP sensors\nccflags-remove-y += $(CC_FLAGS_LTO)\n"),
+    ("drivers/media/i2c/Makefile", "\n# TR10RS1_ATOMISP_NO_LTO: keep Clang, disable ThinLTO on OV2680\nCFLAGS_REMOVE_ov2680.o += $(CC_FLAGS_LTO)\n"),
+]:
+    smk = open(mk35, "r", encoding="utf-8").read()
+    if "TR10RS1_ATOMISP_NO_LTO" not in smk:
+        open(mk35, "w", encoding="utf-8", newline="\n").write(smk + line35)
+        print(f"Patched {mk35} (disable ThinLTO only on camera module)")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
