@@ -33,16 +33,16 @@ jobs:
       - name: Install ROM & Kernel build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison flex libssl-dev libelf-dev zlib1g-dev openjdk-17-jre-headless acpica-tools cpio lzop xz-utils build-essential gcc-10-multilib p7zip-full squashfs-tools e2fsprogs mkbootimg zip unzip curl python3 ccache
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev zlib1g-dev openjdk-17-jre-headless acpica-tools cpio lzop xz-utils build-essential gcc-10-multilib clang lld llvm p7zip-full squashfs-tools e2fsprogs mkbootimg zip unzip curl python3 ccache
 
       - name: Restore ccache for kernel build
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '') }}
         uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: ccache-${{ runner.os }}-k66-${{ hashFiles('kernel/**', 'scripts/build_kernel.sh') }}
+          key: ccache-${{ runner.os }}-k66-clang-${{ hashFiles('kernel/**', 'scripts/build_kernel.sh') }}
           restore-keys: |
-            ccache-${{ runner.os }}-k66-
+            ccache-${{ runner.os }}-k66-clang-
 
       - name: Configure ccache
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '') }}
@@ -65,7 +65,8 @@ jobs:
       - name: Build Kernel 6.6 LTS + ACPI SSDT (if not reused)
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.kernel_artifact_run_id != '') }}
         env:
-          CC_BIN: gcc
+          CC_BIN: clang
+          LLVM: "1"
           USE_CCACHE: "1"
           CCACHE_DIR: /home/runner/.cache/ccache
           CCACHE_COMPRESS: "1"

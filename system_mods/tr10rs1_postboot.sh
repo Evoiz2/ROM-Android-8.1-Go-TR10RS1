@@ -57,6 +57,8 @@ while [ $i -lt 60 ]; do
         # Conceder permisos de almacenamiento a Galería AOSP (Gallery3d targetSdk>=23 sin diálogo runtime)
         pm grant com.android.gallery3d android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true
         pm grant com.android.gallery3d android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null || true
+        # Evitar que Aurora Store quede residente en segundo plano (~23 MB RAM)
+        cmd appops set com.aurora.store RUN_IN_BACKGROUND ignore 2>/dev/null || true
         break
     fi
     sleep 2

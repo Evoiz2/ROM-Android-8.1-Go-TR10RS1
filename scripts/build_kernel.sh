@@ -15,6 +15,11 @@ if [ ! -d "$LINUX_DIR/.git" ]; then
 fi
 
 CC_BIN="${CC_BIN:-gcc}"
+LLVM_FLAG=""
+if [ "${LLVM:-0}" = "1" ] && command -v clang >/dev/null 2>&1; then
+  CC_BIN=clang
+  LLVM_FLAG="LLVM=1"
+fi
 command -v "$CC_BIN" >/dev/null 2>&1 || CC_BIN=gcc
 USE_CCACHE="${USE_CCACHE:-1}"
 if [ "$USE_CCACHE" = "1" ] && command -v ccache >/dev/null 2>&1; then
@@ -23,21 +28,24 @@ else
   CC_WRAPPER="$CC_BIN"
 fi
 
-echo "[2/5] Configuring Darkmatter Kernel 6.6 LTS x86_64 + TR10RS1 fragment (CC=$CC_WRAPPER)..."
+echo "[2/5] Configuring Darkmatter Kernel 6.6 LTS x86_64 + TR10RS1 fragment (CC=$CC_WRAPPER ${LLVM_FLAG})..."
 pushd "$LINUX_DIR" >/dev/null
 # Remove optional missing KernelSU submodule hook in Darkmatter-kernel crimson
 if [ ! -f drivers/kernelsu/Kconfig ]; then
   sed -i '/drivers\/kernelsu\/Kconfig/d' drivers/Kconfig
   sed -i '/kernelsu\//d' drivers/Makefile
 fi
-make ARCH=x86_64 CC="$CC_WRAPPER" HOSTCC="$CC_BIN" android-x86_64_defconfig
+make ARCH=x86_64 $LLVM_FLAG CC="$CC_WRAPPER" HOSTCC="$CC_BIN" android-x86_64_defconfig
 ./scripts/kconfig/merge_config.sh -m .config "$ROOT_DIR/kernel/tr10rs1_66.fragment"
-make ARCH=x86_64 CC="$CC_WRAPPER" HOSTCC="$CC_BIN" olddefconfig
+make ARCH=x86_64 $LLVM_FLAG CC="$CC_WRAPPER" HOSTCC="$CC_BIN" olddefconfig
 
 echo "=== Verifying critical built-in Kernel 6.6 options ==="
-grep -E "^CONFIG_(64BIT|IA32_EMULATION|MSILVERMONT|AUDIT|SECURITY_SELINUX|ASHMEM|ANDROID_BINDER_IPC|SYNC_FILE|SW_SYNC|FUSE_FS|LRU_GEN|ZRAM|MMC_BLOCK_MINORS|DRM_I915|PWM_LPSS|BACKLIGHT_PWM|X86_ANDROID_TABLETS|TOUCHSCREEN_GOODIX|ACPI_TABLE_UPGRADE|USB_DWC3|PHY_TUSB1210|ANDROID_USB_CONFIGFS_UEVENT|EXTCON_AXP288|AXP288_CHARGER|AXP288_FUEL_GAUGE|BMC150_ACCEL_I2C)=" .config || true
-for req in CONFIG_SECURITY_SELINUX CONFIG_AUDIT CONFIG_ASHMEM CONFIG_ANDROID_BINDER_IPC CONFIG_DRM_I915 CONFIG_MMC_BLOCK CONFIG_EXT4_FS; do
+grep -E "^CONFIG_(64BIT|IA32_EMULATION|MSILVERMONT|CC_IS_CLANG|LTO_CLANG_THIN|AUDIT|SECURITY_SELINUX|TCP_CONG_BBR|DEFAULT_TCP_CONG|ASHMEM|ANDROID_BINDER_IPC|SYNC_FILE|SW_SYNC|FUSE_FS|LRU_GEN|ZRAM|MMC_BLOCK_MINORS|DRM_I915|PWM_LPSS|BACKLIGHT_PWM|X86_ANDROID_TABLETS|TOUCHSCREEN_GOODIX|ACPI_TABLE_UPGRADE|USB_DWC3|PHY_TUSB1210|ANDROID_USB_CONFIGFS_UEVENT|EXTCON_AXP288|AXP288_CHARGER|AXP288_FUEL_GAUGE|BMC150_ACCEL_I2C|SND_SOC_INTEL_BYTCR_RT5640_MACH|SND_SOC_RT5640|RTL8723BS|VIDEO_ATOMISP|VIDEO_OV2680|VIDEO_ATOMISP_GC0310)=" .config || true
+for req in CONFIG_SECURITY_SELINUX CONFIG_AUDIT CONFIG_ASHMEM CONFIG_ANDROID_BINDER_IPC CONFIG_DRM_I915 CONFIG_MMC_BLOCK CONFIG_EXT4_FS CONFIG_MSILVERMONT CONFIG_TCP_CONG_BBR; do
   grep -q "^${req}=y$" .config || { echo "FATAL: ${req}=y missing in .config!" >&2; exit 1; }
+done
+for reqm in CONFIG_SND_SOC_INTEL_BYTCR_RT5640_MACH CONFIG_SND_SOC_RT5640 CONFIG_RTL8723BS CONFIG_VIDEO_ATOMISP CONFIG_VIDEO_OV2680 CONFIG_VIDEO_ATOMISP_GC0310; do
+  grep -q "^${reqm}=[ym]$" .config || { echo "FATAL: ${reqm} missing in .config!" >&2; exit 1; }
 done
 
 # Apply verified TR10RS1 hardware patches to Darkmatter-kernel 6.6 LTS (crimson)
@@ -2422,14 +2430,14 @@ if "TR10RS1_HMM_RECLAIM" not in s32:
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
-make -j"$(nproc)" ARCH=x86_64 CC="$CC_WRAPPER" HOSTCC="$CC_BIN" bzImage modules
+make -j"$(nproc)" ARCH=x86_64 $LLVM_FLAG CC="$CC_WRAPPER" HOSTCC="$CC_BIN" bzImage modules
 if [ "$USE_CCACHE" = "1" ] && command -v ccache >/dev/null 2>&1; then
   ccache -s || true
 fi
 
 rm -rf "$OUT_DIR/modules"
 mkdir -p "$OUT_DIR/modules"
-make ARCH=x86_64 INSTALL_MOD_PATH="$OUT_DIR/modules" INSTALL_MOD_STRIP=1 modules_install
+make ARCH=x86_64 $LLVM_FLAG INSTALL_MOD_PATH="$OUT_DIR/modules" INSTALL_MOD_STRIP=1 modules_install
 rm -f "$OUT_DIR/modules/lib/modules/"*/build "$OUT_DIR/modules/lib/modules/"*/source
 cp arch/x86/boot/bzImage "$OUT_DIR/bzImage"
 popd >/dev/null
