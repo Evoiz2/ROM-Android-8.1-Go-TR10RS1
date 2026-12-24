@@ -615,7 +615,10 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\t\t\t}\n"
         "\t\t\tpm_relax(info->dev);\n"
         "\t\t\tif (!iosf_mbi_block_punit_i2c_access()) {\n"
+        "\t\t\t\t/* TR10RS1: disconnect VBUS path, disable charger, and force CHGLED OFF (Hi-Z) while 5V OTG boost is active */\n"
         "\t\t\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), BIT(7));\n"
+        "\t\t\t\tregmap_update_bits(info->regmap, AXP20X_CHRG_CTRL1, BIT(7), 0);\n"
+        "\t\t\t\tregmap_update_bits(info->regmap, AXP20X_OFF_CTRL, GENMASK(5, 3), 0);\n"
         "\t\t\t\tiosf_mbi_unblock_punit_i2c_access();\n"
         "\t\t\t}\n"
         "\t\t\tif (info->otg_mux)\n"
@@ -624,7 +627,7 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\t\t\t\tgpiod_set_value_cansleep(info->otg_vbus, 1);\n"
         "\t\t\tusleep_range(15000, 20000);\n"
         "\t\t\textcon_set_state_sync(info->edev, EXTCON_USB_HOST, true);\n"
-        "\t\t\tdev_info(info->dev, \"TR10RS1: OTG Host attached (SUS18=0) -> MUX=0 (xHCI), 5V VBUS ON\\n\");\n"
+        "\t\t\tdev_info(info->dev, \"TR10RS1: OTG Host attached (SUS18=0) -> MUX=0 (xHCI), 5V VBUS ON, CHGLED OFF\\n\");\n"
         "\t\t} else {\n"
         "\t\t\tif (info->otg_mux)\n"
         "\t\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
@@ -637,13 +640,16 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\t\t\tgpiod_set_value_cansleep(info->otg_vbus, 0);\n"
         "\t\tmsleep(50);\n"
         "\t\tif (!iosf_mbi_block_punit_i2c_access()) {\n"
+        "\t\t\t/* TR10RS1: restore VBUS path, re-enable charger, and restore automatic hardware CHGLED (bit 3 = 1) */\n"
         "\t\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), 0);\n"
+        "\t\t\tregmap_update_bits(info->regmap, AXP20X_CHRG_CTRL1, BIT(7), BIT(7));\n"
+        "\t\t\tregmap_update_bits(info->regmap, AXP20X_OFF_CTRL, GENMASK(5, 3), BIT(3));\n"
         "\t\t\tiosf_mbi_unblock_punit_i2c_access();\n"
         "\t\t}\n"
         "\t\tinfo->otg_host_active = false;\n"
         "\t\tif (info->otg_mux)\n"
         "\t\t\tgpiod_set_value_cansleep(info->otg_mux, 0);\n"
-        "\t\tdev_info(info->dev, \"TR10RS1: OTG Host detached (SUS18=1) -> 5V VBUS OFF, Device mode\\n\");\n"
+        "\t\tdev_info(info->dev, \"TR10RS1: OTG Host detached (SUS18=1) -> 5V VBUS OFF, CHGLED auto\\n\");\n"
         "\t\tschedule_delayed_work(&info->mux_check_work, msecs_to_jiffies(300));\n"
         "\t}\n"
         "}\n\n"
@@ -680,6 +686,12 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
         "\tcancel_delayed_work_sync(&info->otg_id_work);\n"
         "\tif (info->otg_vbus)\n"
         "\t\tgpiod_set_value_cansleep(info->otg_vbus, 0);\n"
+        "\tif (info->otg_host_active && !iosf_mbi_block_punit_i2c_access()) {\n"
+        "\t\tregmap_update_bits(info->regmap, AXP20X_VBUS_IPSOUT_MGMT, BIT(7), 0);\n"
+        "\t\tregmap_update_bits(info->regmap, AXP20X_CHRG_CTRL1, BIT(7), BIT(7));\n"
+        "\t\tregmap_update_bits(info->regmap, AXP20X_OFF_CTRL, GENMASK(5, 3), BIT(3));\n"
+        "\t\tiosf_mbi_unblock_punit_i2c_access();\n"
+        "\t}\n"
         "}\n\n"
         "static void axp288_put_role_sw(void *data)\n{"
     )
@@ -1722,8 +1734,35 @@ if "TR10RS1_AXP288_VHOLD" not in s24:
     )
     assert vh24_old in s24, "axp288_charger.c VHOLD needle not found"
     s24 = s24.replace(vh24_old, vh24_new, 1)
+
+    otg24_old = (
+        "\telse if (acpi_dev_present(USB_HOST_EXTCON_HID, NULL, -1))\n"
+        "\t\textcon_name = USB_HOST_EXTCON_NAME;\n"
+    )
+    otg24_new = (
+        "\telse if (acpi_dev_present(USB_HOST_EXTCON_HID, NULL, -1))\n"
+        "\t\textcon_name = USB_HOST_EXTCON_NAME;\n"
+        "\telse if (dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\"))\n"
+        "\t\textcon_name = AXP288_EXTCON_DEV_NAME;\n"
+    )
+    assert otg24_old in s24, "axp288_charger.c otg extcon needle not found"
+    s24 = s24.replace(otg24_old, otg24_new, 1)
+
+    chg24_old = (
+        "\tret = axp288_charger_vbus_path_select(info, !info->otg.id_short);\n"
+        "\tif (ret < 0)\n"
+        "\t\tdev_warn(&info->pdev->dev, \"vbus path disable failed\\n\");\n"
+    )
+    chg24_new = (
+        "\tret = axp288_charger_vbus_path_select(info, !info->otg.id_short);\n"
+        "\tif (ret < 0)\n"
+        "\t\tdev_warn(&info->pdev->dev, \"vbus path disable failed\\n\");\n"
+        "\tpower_supply_changed(info->psy_usb);\n"
+    )
+    assert chg24_old in s24, "axp288_charger.c otg_evt_worker needle not found"
+    s24 = s24.replace(chg24_old, chg24_new, 1)
     open(p24, "w", encoding="utf-8", newline="\n").write(s24)
-    print("Patched drivers/power/supply/axp288_charger.c (TR10RS1 VHOLD=4.1V)")
+    print("Patched drivers/power/supply/axp288_charger.c (TR10RS1 VHOLD=4.1V + OTG EXTCON_USB_HOST)")
 
 # 25) Intel eDP Panel Power Sequencer (drivers/gpu/drm/i915/display/intel_pps.c):
 #     Do not re-assert EDP_BLC_ENABLE during s2idle/i915_drm_resume when Android brightness == 0
