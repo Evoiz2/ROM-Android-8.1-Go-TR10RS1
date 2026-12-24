@@ -9,12 +9,11 @@ RELEASE_DIR="$ROOT_DIR/out/ROM_ANDROID_8.1_GO_TR10RS1"
 ISO_URL="${ISO_URL:-https://sourceforge.net/projects/android-x86/files/Release%208.1/android-x86-8.1-r6.iso/download}"
 BASE_ZIP_URL="${BASE_ZIP_URL:-https://github.com/PotatoCharge/ROM-Android-6.0-TR10RS1/releases/download/v1.1/ROM.ANDROID.6.0.TR10RS1.zip}"
 WEBVIEW_URL="${WEBVIEW_URL:-https://github.com/JonaNorman/WebViewPackage/releases/download/google/122.0.6261.64_min26_x86.apk}"
-AURORA_URL="${AURORA_URL:-https://f-droid.org/repo/com.aurora.store_76.apk}"
+AURORA_URL="${AURORA_URL:-https://f-droid.org/repo/com.aurora.store_78.apk}"
 VIA_URL="${VIA_URL:-https://res.viayoo.com/v1/via-release.apk}"
 VIA_FALLBACK_URL="${VIA_FALLBACK_URL:-https://web.archive.org/web/2026id_/https://res.viayoo.com/v1/via-release.apk}"
 NEWPIPE_URL="${NEWPIPE_URL:-https://github.com/TeamNewPipe/NewPipe/releases/download/v0.29.3/NewPipe_v0.29.3.apk}"
-OPENLAUNCHER_URL="${OPENLAUNCHER_URL:-https://f-droid.org/repo/com.benny.openlauncher_42.apk}"
-OPENLAUNCHER_FALLBACK_URL="${OPENLAUNCHER_FALLBACK_URL:-https://f-droid.org/archive/com.benny.openlauncher_42.apk}"
+LAUNCHER3GO_URL="${LAUNCHER3GO_URL:-https://github.com/amirzaidi/Launcher3/releases/download/Pixel-v3.9.1/Launcher3-l3go-release.apk}"
 MICROG_GMS_URL="${MICROG_GMS_URL:-https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.google.android.gms-252432036.apk}"
 MICROG_COMPANION_URL="${MICROG_COMPANION_URL:-https://github.com/microg/GmsCore/releases/download/v0.3.18.252432/com.android.vending-84022636.apk}"
 MICROG_GSF_URL="${MICROG_GSF_URL:-https://github.com/microg/GsfProxy/releases/download/v0.1.0/GsfProxy.apk}"
@@ -50,10 +49,9 @@ fi
 if [ ! -s "$DL_DIR/NewPipe.apk" ]; then
   curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/NewPipe.apk" "$NEWPIPE_URL"
 fi
-if [ ! -s "$DL_DIR/OpenLauncher.apk" ]; then
-  curl -fL --retry 3 --retry-delay 3 --retry-all-errors --connect-timeout 15 --max-time 120 -A "Mozilla/5.0" -o "$DL_DIR/OpenLauncher.apk" "$OPENLAUNCHER_URL" \
-    || curl -fL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 --max-time 180 -A "Mozilla/5.0" -o "$DL_DIR/OpenLauncher.apk" "$OPENLAUNCHER_FALLBACK_URL"
-  unzip -tq "$DL_DIR/OpenLauncher.apk" >/dev/null
+if [ ! -s "$DL_DIR/Launcher3Go.apk" ]; then
+  curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/Launcher3Go.apk" "$LAUNCHER3GO_URL"
+  unzip -tq "$DL_DIR/Launcher3Go.apk" >/dev/null
 fi
 if [ ! -s "$DL_DIR/GmsCore.apk" ]; then
   curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o "$DL_DIR/GmsCore.apk" "$MICROG_GMS_URL"
@@ -153,27 +151,27 @@ for g in GmsCore Phonesky GoogleServicesFramework GoogleLoginService SetupWizard
   fi
 done
 
-# Install official Google Android System WebView (x86, Android 8.0+), Aurora Store, Via Browser, NewPipe, OpenLauncher & microG (3 modules)
+# Install official Google Android System WebView (x86, Android 8.0+), Aurora Store, Via Browser, NewPipe, Launcher3 Go & microG (3 modules)
 sudo mkdir -p "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/AuroraStore" \
-              "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" "$SYS_PREFIX/app/OpenLauncher" \
+              "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" "$SYS_PREFIX/app/Launcher3Go" \
               "$SYS_PREFIX/priv-app/GmsCore" "$SYS_PREFIX/priv-app/Phonesky" "$SYS_PREFIX/priv-app/GsfProxy" \
               "$SYS_PREFIX/etc/permissions" "$SYS_PREFIX/etc/sysconfig"
 sudo cp "$DL_DIR/GoogleWebView_x86.apk" "$SYS_PREFIX/app/webview/webview.apk"
 sudo cp "$DL_DIR/AuroraStore.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk"
 sudo cp "$DL_DIR/ViaBrowser.apk" "$SYS_PREFIX/app/ViaBrowser/ViaBrowser.apk"
 sudo cp "$DL_DIR/NewPipe.apk" "$SYS_PREFIX/app/NewPipe/NewPipe.apk"
-sudo cp "$DL_DIR/OpenLauncher.apk" "$SYS_PREFIX/app/OpenLauncher/OpenLauncher.apk"
+sudo cp "$DL_DIR/Launcher3Go.apk" "$SYS_PREFIX/app/Launcher3Go/Launcher3Go.apk"
 sudo cp "$DL_DIR/GmsCore.apk" "$SYS_PREFIX/priv-app/GmsCore/GmsCore.apk"
 sudo cp "$DL_DIR/Phonesky.apk" "$SYS_PREFIX/priv-app/Phonesky/Phonesky.apk"
 sudo cp "$DL_DIR/GsfProxy.apk" "$SYS_PREFIX/priv-app/GsfProxy/GsfProxy.apk"
 sudo cp "$ROOT_DIR/system_mods/etc/permissions/privapp-permissions-microg.xml" "$SYS_PREFIX/etc/permissions/privapp-permissions-microg.xml"
 sudo cp "$ROOT_DIR/system_mods/etc/sysconfig/microg.xml" "$SYS_PREFIX/etc/sysconfig/microg.xml"
 sudo chmod 0755 "$SYS_PREFIX/app/webview" "$SYS_PREFIX/app/AuroraStore" \
-                "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" "$SYS_PREFIX/app/OpenLauncher" \
+                "$SYS_PREFIX/app/ViaBrowser" "$SYS_PREFIX/app/NewPipe" "$SYS_PREFIX/app/Launcher3Go" \
                 "$SYS_PREFIX/priv-app/GmsCore" "$SYS_PREFIX/priv-app/Phonesky" "$SYS_PREFIX/priv-app/GsfProxy"
 sudo chmod 0644 "$SYS_PREFIX/app/webview/webview.apk" "$SYS_PREFIX/app/AuroraStore/AuroraStore.apk" \
                 "$SYS_PREFIX/app/ViaBrowser/ViaBrowser.apk" "$SYS_PREFIX/app/NewPipe/NewPipe.apk" \
-                "$SYS_PREFIX/app/OpenLauncher/OpenLauncher.apk" \
+                "$SYS_PREFIX/app/Launcher3Go/Launcher3Go.apk" \
                 "$SYS_PREFIX/priv-app/GmsCore/GmsCore.apk" "$SYS_PREFIX/priv-app/Phonesky/Phonesky.apk" "$SYS_PREFIX/priv-app/GsfProxy/GsfProxy.apk" \
                 "$SYS_PREFIX/etc/permissions/privapp-permissions-microg.xml" "$SYS_PREFIX/etc/sysconfig/microg.xml"
 
