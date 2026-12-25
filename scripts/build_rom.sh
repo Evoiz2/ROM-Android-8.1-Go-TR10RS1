@@ -295,6 +295,49 @@ cat <<'XML' | sudo tee "$SYS_PREFIX/etc/permissions/android.hardware.usb.host.xm
 </permissions>
 XML
 sudo chmod 0644 "$SYS_PREFIX/etc/permissions/android.hardware.usb.host.xml"
+
+# Fix front camera (cameraId="1", gc0310 max 640x480) media_profiles.xml:
+# Removing bogus 1280x720 profiles prevents cameraserver/mediaserver crash & hang on Stop recording,
+# and upgrading AAC audio from 8kHz/12.2kbps -> 44.1kHz/96kbps fixes muffled telephone-quality video audio.
+sudo python3 - "$SYS_PREFIX/etc/media_profiles.xml" "$SYS_PREFIX/vendor/etc/media_profiles.xml" "$SYS_PREFIX/vendor/etc/media_profiles_V1_0.xml" <<'PY'
+import os, re, sys, xml.etree.ElementTree as ET
+
+for mp in sys.argv[1:]:
+    if not os.path.isfile(mp) or os.path.islink(mp):
+        continue
+    src = open(mp, "r", encoding="utf-8", errors="replace").read()
+    if '<CamcorderProfiles cameraId="1">' not in src:
+        continue
+    idx1 = src.index('<CamcorderProfiles cameraId="1">')
+    idx_end1 = src.index('</CamcorderProfiles>', idx1) + len('</CamcorderProfiles>')
+    part0, part1, part2 = src[:idx1], src[idx1:idx_end1], src[idx_end1:]
+
+    def upgrade_aac(chunk):
+        return re.sub(
+            r'<Audio\s+codec="aac"\s+bitRate="12200"\s+sampleRate="8000"\s+channels="1"\s*/>',
+            '<Audio codec="aac"\n                   bitRate="96000"\n                   sampleRate="44100"\n                   channels="1" />',
+            chunk,
+        )
+
+    part0 = upgrade_aac(part0)
+    part1 = upgrade_aac(part1)
+    part1 = re.sub(r'\s*<EncoderProfile\s+quality="(?:720p|1080p|timelapse720p|timelapse1080p)"[^>]*>.*?</EncoderProfile>', '', part1, flags=re.S)
+    part1 = re.sub(
+        r'(<Video\s+codec="h264"\s+bitRate=")\d+("\s+width=")(?:1280|1920)("\s+height=")(?:720|1080)(")',
+        r'\g<1>1500000\g<2>640\g<3>480\g<4>',
+        part1,
+    )
+    part1 = re.sub(
+        r'(<Video\s+codec="h264"\s+bitRate=")3000000("\s+width="640"\s+height="480")',
+        r'\g<1>1500000\g<2>',
+        part1,
+    )
+    out = part0 + part1 + part2
+    ET.fromstring(out)
+    open(mp, "w", encoding="utf-8", newline="\n").write(out)
+    os.chmod(mp, 0o644)
+    print(f"Patched {mp} (cameraId=1 max=640x480, AAC=44.1kHz/96kbps)")
+PY
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/lib/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/etc/firmware/goodix_9271_cfg.bin"
 sudo cp "$ROOT_DIR/system_mods/firmware/goodix_9271_cfg.bin" "$SYS_PREFIX/vendor/firmware/goodix_9271_cfg.bin"

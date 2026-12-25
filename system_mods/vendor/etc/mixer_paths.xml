@@ -60,9 +60,9 @@
   <ctl name="Mono ADC MIXL ADC2 Switch" value="1" />
   <ctl name="Mono ADC MIXR ADC2 Switch" value="1" />
   <ctl name="ADC Capture Switch" value="1" />
-  <ctl name="ADC Capture Volume" value="90" />
+  <ctl name="ADC Capture Volume" value="85" />
   <ctl name="Mono ADC Capture Switch" value="1" />
-  <ctl name="Mono ADC Capture Volume" value="85" />
+  <ctl name="Mono ADC Capture Volume" value="80" />
   <ctl name="Internal Mic Switch" value="1" />
 
   <path name="speaker">
@@ -107,7 +107,7 @@
     <ctl name="Mono ADC MIXL ADC2 Switch" value="1" />
     <ctl name="Mono ADC MIXR ADC2 Switch" value="1" />
     <ctl name="ADC Capture Switch" value="1" />
-    <ctl name="ADC Capture Volume" value="90" />
+    <ctl name="ADC Capture Volume" value="85" />
     <ctl name="Internal Mic Switch" value="1" />
   </path>
 
@@ -116,7 +116,7 @@
     <ctl name="Stereo ADC MIXL ADC2 Switch" value="1" />
     <ctl name="Stereo ADC MIXR ADC2 Switch" value="1" />
     <ctl name="ADC Capture Switch" value="1" />
-    <ctl name="ADC Capture Volume" value="90" />
+    <ctl name="ADC Capture Volume" value="85" />
     <ctl name="Internal Mic Switch" value="1" />
   </path>
 
@@ -125,7 +125,7 @@
     <ctl name="Stereo ADC MIXL ADC2 Switch" value="1" />
     <ctl name="Stereo ADC MIXR ADC2 Switch" value="1" />
     <ctl name="ADC Capture Switch" value="1" />
-    <ctl name="ADC Capture Volume" value="90" />
+    <ctl name="ADC Capture Volume" value="85" />
     <ctl name="Internal Mic Switch" value="1" />
   </path>
 </mixer>

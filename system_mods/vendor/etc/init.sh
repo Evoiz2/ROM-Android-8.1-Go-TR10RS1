@@ -62,9 +62,9 @@ function setup_tr10rs1_audio()
             alsa_amixer -c $c cset name='Mono ADC MIXL ADC2 Switch' on >/dev/null 2>&1
             alsa_amixer -c $c cset name='Mono ADC MIXR ADC2 Switch' on >/dev/null 2>&1
             alsa_amixer -c $c cset name='ADC Capture Switch' on,on >/dev/null 2>&1
-            alsa_amixer -c $c cset name='ADC Capture Volume' 90,90 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='ADC Capture Volume' 85,85 >/dev/null 2>&1
             alsa_amixer -c $c cset name='Mono ADC Capture Switch' on,on >/dev/null 2>&1
-            alsa_amixer -c $c cset name='Mono ADC Capture Volume' 85,85 >/dev/null 2>&1
+            alsa_amixer -c $c cset name='Mono ADC Capture Volume' 80,80 >/dev/null 2>&1
             alsa_amixer -c $c cset name='Internal Mic Switch' on >/dev/null 2>&1
         fi
     done

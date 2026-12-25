@@ -2578,6 +2578,248 @@ for mk35, line35 in [
     if "TR10RS1_ATOMISP_NO_LTO" not in smk:
         open(mk35, "w", encoding="utf-8", newline="\n").write(smk + line35)
         print(f"Patched {mk35} (disable ThinLTO only on camera module)")
+
+# 36) sound/soc/codecs/rt5640.c: TR10RS1 factory 4.4.4 DMIC_CLK divider (idx=5 -> 0x9DA0) and
+#     hardware DRC/AGC + Compressor + Noise Gate (0xB4=0xE226, 0xB5=0x23A2, 0xB6=0x3343) during
+#     DMIC capture, restored to idle (0x2206/0x1F00/0x0000) when capture stops.
+p36 = "sound/soc/codecs/rt5640.c"
+s36 = open(p36, "r", encoding="utf-8").read()
+if "TR10RS1_RT5640_DMIC_AGC" not in s36:
+    inc36_old = "#include <linux/acpi.h>\n"
+    inc36_new = "#include <linux/acpi.h>\n#include <linux/dmi.h>\n"
+    assert inc36_old in s36, "rt5640.c include needle not found"
+    s36 = s36.replace(inc36_old, inc36_new, 1)
+
+    fn36_old = (
+        "static int set_dmic_clk(struct snd_soc_dapm_widget *w,\n"
+        "\tstruct snd_kcontrol *kcontrol, int event)\n"
+        "{\n"
+        "\tstruct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);\n"
+        "\tstruct rt5640_priv *rt5640 = snd_soc_component_get_drvdata(component);\n"
+        "\tint idx, rate;\n\n"
+        "\trate = rt5640->sysclk / rl6231_get_pre_div(rt5640->regmap,\n"
+        "\t\tRT5640_ADDA_CLK1, RT5640_I2S_PD1_SFT);\n"
+        "\tidx = rl6231_calc_dmic_clk(rate);\n"
+        "\tif (idx < 0)\n"
+        "\t\tdev_err(component->dev, \"Failed to set DMIC clock\\n\");\n"
+        "\telse\n"
+        "\t\tsnd_soc_component_update_bits(component, RT5640_DMIC, RT5640_DMIC_CLK_MASK,\n"
+        "\t\t\t\t\tidx << RT5640_DMIC_CLK_SFT);\n"
+        "\treturn idx;\n"
+        "}"
+    )
+    fn36_new = (
+        "/* TR10RS1_RT5640_DMIC_AGC: factory DMIC_CLK (idx=5) + hardware DRC/AGC & Noise Gate on ADC */\n"
+        "static int set_dmic_clk(struct snd_soc_dapm_widget *w,\n"
+        "\tstruct snd_kcontrol *kcontrol, int event)\n"
+        "{\n"
+        "\tstruct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);\n"
+        "\tstruct rt5640_priv *rt5640 = snd_soc_component_get_drvdata(component);\n"
+        "\tint idx, rate;\n"
+        "\tbool is_tr10rs1 = dmi_match(DMI_BIOS_VERSION, \"FHBYT10A.86A.0044 X64\");\n\n"
+        "\tif (SND_SOC_DAPM_EVENT_OFF(event)) {\n"
+        "\t\tif (is_tr10rs1) {\n"
+        "\t\t\tsnd_soc_component_write(component, RT5640_DRC_AGC_1, 0x2206);\n"
+        "\t\t\tsnd_soc_component_write(component, RT5640_DRC_AGC_2, 0x1f00);\n"
+        "\t\t\tsnd_soc_component_write(component, RT5640_DRC_AGC_3, 0x0000);\n"
+        "\t\t}\n"
+        "\t\treturn 0;\n"
+        "\t}\n\n"
+        "\trate = rt5640->sysclk / rl6231_get_pre_div(rt5640->regmap,\n"
+        "\t\tRT5640_ADDA_CLK1, RT5640_I2S_PD1_SFT);\n"
+        "\tidx = rl6231_calc_dmic_clk(rate);\n"
+        "\tif (is_tr10rs1)\n"
+        "\t\tidx = 5;\n"
+        "\tif (idx < 0)\n"
+        "\t\tdev_err(component->dev, \"Failed to set DMIC clock\\n\");\n"
+        "\telse\n"
+        "\t\tsnd_soc_component_update_bits(component, RT5640_DMIC, RT5640_DMIC_CLK_MASK,\n"
+        "\t\t\t\t\tidx << RT5640_DMIC_CLK_SFT);\n"
+        "\tif (is_tr10rs1) {\n"
+        "\t\tsnd_soc_component_write(component, RT5640_DRC_AGC_2, 0x23a2);\n"
+        "\t\tsnd_soc_component_write(component, RT5640_DRC_AGC_3, 0x3343);\n"
+        "\t\tsnd_soc_component_write(component, RT5640_DRC_AGC_1, 0xe226);\n"
+        "\t}\n"
+        "\treturn idx;\n"
+        "}"
+    )
+    assert fn36_old in s36, "rt5640.c set_dmic_clk needle not found"
+    s36 = s36.replace(fn36_old, fn36_new, 1)
+
+    w36_old = (
+        "SND_SOC_DAPM_SUPPLY(\"DMIC CLK\", SND_SOC_NOPM, 0, 0,\n"
+        "\t\tset_dmic_clk, SND_SOC_DAPM_PRE_PMU),"
+    )
+    w36_new = (
+        "SND_SOC_DAPM_SUPPLY(\"DMIC CLK\", SND_SOC_NOPM, 0, 0,\n"
+        "\t\tset_dmic_clk, SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),"
+    )
+    assert w36_old in s36, "rt5640.c DMIC CLK widget needle not found"
+    s36 = s36.replace(w36_old, w36_new, 1)
+    open(p36, "w", encoding="utf-8", newline="\n").write(s36)
+    print("Patched sound/soc/codecs/rt5640.c (TR10RS1 factory DMIC_CLK=5 + DRC/AGC + Hardware Noise Gate)")
+
+# 37) RTL8723BS Option A S0i3 suspend fix: disconnect & drain NETLINK in PM_SUSPEND_PREPARE
+#     (before tasks freeze and pm_wakeup_pending arms) so dpm_suspend emits ZERO NETLINK events
+#     and eliminates the 60s 'Abort: Pending Wakeup Sources: NETLINK' loop.
+p37a = "drivers/staging/rtl8723bs/include/drv_types.h"
+s37a = open(p37a, "r", encoding="utf-8").read()
+if "TR10RS1_PM_PREP_NETLINK" not in s37a:
+    h37_old = "struct sdio_data intf_data;\n\n};"
+    h37_new = (
+        "struct sdio_data intf_data;\n\n"
+        "\t/* TR10RS1_PM_PREP_NETLINK: pre-freeze disconnect notifier to avoid s2idle NETLINK abort */\n"
+        "\tstruct notifier_block pm_nb;\n"
+        "\tbool pm_prep_done;\n"
+        "};"
+    )
+    assert h37_old in s37a, "drv_types.h dvobj_priv needle not found"
+    s37a = s37a.replace(h37_old, h37_new, 1)
+    open(p37a, "w", encoding="utf-8", newline="\n").write(s37a)
+    print("Patched drivers/staging/rtl8723bs/include/drv_types.h (pm_nb + pm_prep_done)")
+
+p37b = "drivers/staging/rtl8723bs/include/osdep_intf.h"
+s37b = open(p37b, "r", encoding="utf-8").read()
+if "rtw_pm_prepare_disconnect" not in s37b:
+    decl37_old = "void rtw_suspend_common(struct adapter *padapter);"
+    decl37_new = (
+        "void rtw_pm_prepare_disconnect(struct adapter *padapter);\n"
+        "void rtw_suspend_common(struct adapter *padapter);"
+    )
+    assert decl37_old in s37b, "osdep_intf.h rtw_suspend_common needle not found"
+    s37b = s37b.replace(decl37_old, decl37_new, 1)
+    open(p37b, "w", encoding="utf-8", newline="\n").write(s37b)
+
+p37c = "drivers/staging/rtl8723bs/os_dep/os_intfs.c"
+s37c = open(p37c, "r", encoding="utf-8").read()
+if "TR10RS1_PM_PREP_NETLINK" not in s37c:
+    sn37_old = (
+        "static void rtw_suspend_normal(struct adapter *padapter)\n"
+        "{\n"
+        "\tstruct net_device *pnetdev = padapter->pnetdev;\n\n"
+        "\tif (pnetdev) {\n"
+        "\t\tnetif_carrier_off(pnetdev);\n"
+        "\t\trtw_netif_stop_queue(pnetdev);\n"
+        "\t}\n\n"
+        "\trtw_suspend_free_assoc_resource(padapter);"
+    )
+    sn37_new = (
+        "/* TR10RS1_PM_PREP_NETLINK: run carrier_off/disconnect before freeze so NETLINK drains cleanly */\n"
+        "void rtw_pm_prepare_disconnect(struct adapter *padapter)\n"
+        "{\n"
+        "\tstruct net_device *pnetdev;\n\n"
+        "\tif (!padapter || !padapter->bup || padapter->bDriverStopped || padapter->bSurpriseRemoved)\n"
+        "\t\treturn;\n"
+        "\tpnetdev = padapter->pnetdev;\n"
+        "\tif (pnetdev) {\n"
+        "\t\tnetif_carrier_off(pnetdev);\n"
+        "\t\trtw_netif_stop_queue(pnetdev);\n"
+        "\t}\n"
+        "\trtw_suspend_free_assoc_resource(padapter);\n"
+        "}\n\n"
+        "static void rtw_suspend_normal(struct adapter *padapter)\n"
+        "{\n"
+        "\tstruct net_device *pnetdev = padapter->pnetdev;\n\n"
+        "\tif (!padapter->dvobj || !padapter->dvobj->pm_prep_done) {\n"
+        "\t\tif (pnetdev) {\n"
+        "\t\t\tnetif_carrier_off(pnetdev);\n"
+        "\t\t\trtw_netif_stop_queue(pnetdev);\n"
+        "\t\t}\n"
+        "\t\trtw_suspend_free_assoc_resource(padapter);\n"
+        "\t}"
+    )
+    assert sn37_old in s37c, "os_intfs.c rtw_suspend_normal needle not found"
+    s37c = s37c.replace(sn37_old, sn37_new, 1)
+    open(p37c, "w", encoding="utf-8", newline="\n").write(s37c)
+    print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c (skip NETLINK disconnect inside dpm_suspend)")
+
+p37d = "drivers/staging/rtl8723bs/os_dep/sdio_intf.c"
+s37d = open(p37d, "r", encoding="utf-8").read()
+if "TR10RS1_PM_PREP_NETLINK" not in s37d:
+    inc37d_old = "#include <linux/jiffies.h>\n"
+    inc37d_new = "#include <linux/jiffies.h>\n#include <linux/suspend.h>\n"
+    assert inc37d_old in s37d, "sdio_intf.c include needle not found"
+    s37d = s37d.replace(inc37d_old, inc37d_new, 1)
+
+    init37_old = "\trtw_ndev_notifier_register();\n\tstatus = _SUCCESS;"
+    init37_new = (
+        "\trtw_ndev_notifier_register();\n"
+        "\tdvobj->pm_prep_done = false;\n"
+        "\tdvobj->pm_nb.notifier_call = rtw_sdio_pm_notify;\n"
+        "\tregister_pm_notifier(&dvobj->pm_nb);\n"
+        "\tstatus = _SUCCESS;"
+    )
+    assert init37_old in s37d, "sdio_intf.c rtw_drv_init needle not found"
+
+    nb37_anchor = "static int rtw_drv_init(\n"
+    nb37_fn = (
+        "/* TR10RS1_PM_PREP_NETLINK: disconnect & drain NETLINK in PM_SUSPEND_PREPARE before freeze */\n"
+        "static int rtw_sdio_pm_notify(struct notifier_block *nb, unsigned long action, void *data)\n"
+        "{\n"
+        "\tstruct dvobj_priv *dvobj = container_of(nb, struct dvobj_priv, pm_nb);\n"
+        "\tstruct adapter *padapter = dvobj->if1;\n\n"
+        "\tswitch (action) {\n"
+        "\tcase PM_SUSPEND_PREPARE:\n"
+        "\t\tif (padapter && padapter->bup && !padapter->bDriverStopped &&\n"
+        "\t\t    !padapter->bSurpriseRemoved && !dvobj->pm_prep_done) {\n"
+        "\t\t\tdvobj->pm_prep_done = true;\n"
+        "\t\t\trtw_pm_prepare_disconnect(padapter);\n"
+        "\t\t\tmsleep(200);\n"
+        "\t\t}\n"
+        "\t\tbreak;\n"
+        "\tcase PM_POST_SUSPEND:\n"
+        "\t\tif (dvobj->pm_prep_done) {\n"
+        "\t\t\tdvobj->pm_prep_done = false;\n"
+        "\t\t\tif (padapter && padapter->pnetdev)\n"
+        "\t\t\t\tnetif_wake_queue(padapter->pnetdev);\n"
+        "\t\t}\n"
+        "\t\tbreak;\n"
+        "\tdefault:\n"
+        "\t\tbreak;\n"
+        "\t}\n"
+        "\treturn NOTIFY_DONE;\n"
+        "}\n\n"
+        + nb37_anchor
+    )
+    assert nb37_anchor in s37d, "sdio_intf.c rtw_drv_init header needle not found"
+    s37d = s37d.replace(nb37_anchor, nb37_fn, 1)
+    s37d = s37d.replace(init37_old, init37_new, 1)
+
+    rem37_old = "\tdvobj->processing_dev_remove = true;\n"
+    rem37_new = (
+        "\tunregister_pm_notifier(&dvobj->pm_nb);\n"
+        "\tdvobj->pm_prep_done = false;\n"
+        "\tdvobj->processing_dev_remove = true;\n"
+    )
+    assert rem37_old in s37d, "sdio_intf.c rtw_dev_remove needle not found"
+    s37d = s37d.replace(rem37_old, rem37_new, 1)
+    open(p37d, "w", encoding="utf-8", newline="\n").write(s37d)
+    print("Patched drivers/staging/rtl8723bs/os_dep/sdio_intf.c (PM_SUSPEND_PREPARE notifier)")
+
+p37e = "drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c"
+s37e = open(p37e, "r", encoding="utf-8").read()
+if "TR10RS1_PM_PREP_NETLINK" not in s37e:
+    sc37_old = "\tpmlmepriv = &padapter->mlmepriv;\n"
+    sc37_new = (
+        "\tpmlmepriv = &padapter->mlmepriv;\n"
+        "\t/* TR10RS1_PM_PREP_NETLINK: reject scan during PM_SUSPEND_PREPARE drain window */\n"
+        "\tif (padapter->dvobj && padapter->dvobj->pm_prep_done) {\n"
+        "\t\tret = -EBUSY;\n"
+        "\t\tgoto exit;\n"
+        "\t}\n"
+    )
+    assert sc37_old in s37e, "ioctl_cfg80211.c scan needle not found"
+    s37e = s37e.replace(sc37_old, sc37_new, 1)
+
+    cn37_old = "\tif (adapter_wdev_data(padapter)->block == true) {"
+    cn37_new = (
+        "\tif (adapter_wdev_data(padapter)->block == true ||\n"
+        "\t    (padapter->dvobj && padapter->dvobj->pm_prep_done)) {"
+    )
+    assert cn37_old in s37e, "ioctl_cfg80211.c connect needle not found"
+    s37e = s37e.replace(cn37_old, cn37_new, 1)
+    open(p37e, "w", encoding="utf-8", newline="\n").write(s37e)
+    print("Patched drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c (block scan/connect during suspend prep)")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
