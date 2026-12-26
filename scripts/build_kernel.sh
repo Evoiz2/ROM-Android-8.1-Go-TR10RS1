@@ -2820,6 +2820,31 @@ if "TR10RS1_PM_PREP_NETLINK" not in s37e:
     s37e = s37e.replace(cn37_old, cn37_new, 1)
     open(p37e, "w", encoding="utf-8", newline="\n").write(s37e)
     print("Patched drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c (block scan/connect during suspend prep)")
+
+# 38) Intel Bay Trail efilinux reboot-to-droidboot/recovery fix (drivers/firmware/efi/efibc.c):
+#     Upstream Linux efibc.c writes wdata[l] = L'\0' but passes len=l (without the UTF-16 NUL
+#     terminator) to efi.set_variable(), causing TR10RS1 EFI/BOOT/bootx64.efi (efilinux) to fail
+#     string comparison on LoaderEntryOneShot and fall back to normal Android boot ("main").
+#     Include the UTF-16 NUL terminator (len + 1) so `adb reboot bootloader`/`fastboot`/`recovery` work!
+p38 = "drivers/firmware/efi/efibc.c"
+s38 = open(p38, "r", encoding="utf-8").read()
+if "TR10RS1_EFIBC_NUL_TERM" not in s38:
+    e38_old1 = (
+        "\tret = efibc_set_variable(L\"LoaderEntryRebootReason\", reason,\n"
+        "\t\t\t\t ucs2_strlen(reason));\n"
+    )
+    e38_new1 = (
+        "\t/* TR10RS1_EFIBC_NUL_TERM: include trailing UTF-16 NUL required by Bay Trail efilinux */\n"
+        "\tret = efibc_set_variable(L\"LoaderEntryRebootReason\", reason,\n"
+        "\t\t\t\t ucs2_strlen(reason) + 1);\n"
+    )
+    e38_old2 = "\tefibc_set_variable(L\"LoaderEntryOneShot\", wdata, l);\n"
+    e38_new2 = "\tefibc_set_variable(L\"LoaderEntryOneShot\", wdata, l + 1);\n"
+    assert e38_old1 in s38, "efibc.c LoaderEntryRebootReason needle not found"
+    assert e38_old2 in s38, "efibc.c LoaderEntryOneShot needle not found"
+    s38 = s38.replace(e38_old1, e38_new1, 1).replace(e38_old2, e38_new2, 1)
+    open(p38, "w", encoding="utf-8", newline="\n").write(s38)
+    print("Patched drivers/firmware/efi/efibc.c (TR10RS1_EFIBC_NUL_TERM: UTF-16 NUL for droidboot/recovery)")
 PY
 
 echo "[3/5] Building bzImage and modules (ARCH=x86_64 with IA32_EMULATION)..."
