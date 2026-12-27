@@ -493,9 +493,13 @@ sudo rm -rf \
 
 # Preinstall official Android-x86 8.1 Intel Houdini (armeabi-v7a Native Bridge) directly in /system
 echo "Installing Intel Houdini 8.1 (houdini8_y) for armeabi-v7a ARM translation..."
-HOUDINI_URL="http://dl.android-x86.org/houdini/8_y/houdini.sfs"
+HOUDINI_URL="${HOUDINI_URL:-http://dl.android-x86.org/houdini/8_y/houdini.sfs}"
+HOUDINI_FALLBACK_URL="${HOUDINI_FALLBACK_URL:-https://web.archive.org/web/20250401031344id_/http://dl.android-x86.org/houdini/8_y/houdini.sfs}"
 rm -rf "$WORK_DIR/houdini.sfs" "$WORK_DIR/houdini_unpacked"
-curl -fL --retry 5 --retry-delay 3 --retry-all-errors "$HOUDINI_URL" -o "$WORK_DIR/houdini.sfs"
+if ! curl -fL --connect-timeout 15 --retry 2 --retry-delay 2 --retry-all-errors "$HOUDINI_URL" -o "$WORK_DIR/houdini.sfs"; then
+  echo "Primary Houdini URL failed; trying Wayback fallback mirror..."
+  curl -fL --connect-timeout 20 --retry 5 --retry-delay 3 --retry-all-errors "$HOUDINI_FALLBACK_URL" -o "$WORK_DIR/houdini.sfs"
+fi
 unsquashfs -f -d "$WORK_DIR/houdini_unpacked" "$WORK_DIR/houdini.sfs"
 sudo mkdir -p "$SYS_PREFIX/lib/arm" "$SYS_PREFIX/bin"
 sudo cp -a "$WORK_DIR/houdini_unpacked/"* "$SYS_PREFIX/lib/arm/"
