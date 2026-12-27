@@ -270,11 +270,22 @@ if "TR10RS1_VLV_EDP_EXT_PWM" not in s3:
         "\t\tpanel->backlight.level = panel->backlight.max;\n"
     )
     en0_new = (
-        "\t/* TR10RS1: keep backlight OFF across s2idle/i915_drm_resume when Android brightness == 0 */\n"
-        "\tif (panel->backlight.device && panel->backlight.device->props.brightness == 0) {\n"
-        "\t\tpanel->backlight.enabled = false;\n"
-        "\t\tpanel->backlight.device->props.power = FB_BLANK_POWERDOWN;\n"
-        "\t\treturn;\n"
+        "\t/* TR10RS1: keep backlight OFF across s2idle/i915_drm_resume when Android brightness == 0;\n"
+        "\t * if userspace already wrote a target brightness to bd->props.brightness while blocked on\n"
+        "\t * connection_mutex during eDP link training, sync panel->backlight.level from it instead\n"
+        "\t * of clobbering it to panel->backlight.max (100%). */\n"
+        "\tif (panel->backlight.device) {\n"
+        "\t\tu32 user_bl = READ_ONCE(panel->backlight.device->props.brightness);\n\n"
+        "\t\tif (user_bl == 0) {\n"
+        "\t\t\tpanel->backlight.enabled = false;\n"
+        "\t\t\tpanel->backlight.device->props.power = FB_BLANK_POWERDOWN;\n"
+        "\t\t\treturn;\n"
+        "\t\t}\n"
+        "\t\tif (panel->backlight.level <= panel->backlight.min)\n"
+        "\t\t\tpanel->backlight.level = scale(user_bl, 0,\n"
+        "\t\t\t\t\t\t       panel->backlight.device->props.max_brightness,\n"
+        "\t\t\t\t\t\t       panel->backlight.min,\n"
+        "\t\t\t\t\t\t       panel->backlight.max);\n"
         "\t}\n\n"
         "\tif (panel->backlight.level <= panel->backlight.min) {\n"
         "\t\tpanel->backlight.level = panel->backlight.max;\n"
@@ -283,6 +294,14 @@ if "TR10RS1_VLV_EDP_EXT_PWM" not in s3:
     s3 = s3.replace(en0_old, en0_new, 1)
 
     zero3_old = (
+        "\tstruct intel_connector *connector = to_intel_connector(conn_state->connector);\n"
+        "\tstruct intel_crtc *crtc = to_intel_crtc(conn_state->crtc);\n"
+        "\tstruct intel_crtc_state *crtc_state = to_intel_crtc_state(crtc->base.state);\n"
+        "\tstruct drm_i915_private *i915 = to_i915(connector->base.dev);\n"
+        "\tstruct intel_panel *panel = &connector->panel;\n"
+        "\tu32 hw_level;\n\n"
+        "\tif (!panel->backlight.present)\n"
+        "\t\treturn;\n\n"
         "\t// HACK: Turn off display completely when brightness is set to 0\n"
         "\tif (user_level == 0 && panel->backlight.enabled) {\n"
         "\t\tintel_backlight_disable(conn_state);\n"
@@ -291,13 +310,31 @@ if "TR10RS1_VLV_EDP_EXT_PWM" not in s3:
         "\t}"
     )
     zero3_new = (
-        "\t/* TR10RS1: cut eDP backlight power (PP_CONTROL) on 0 & never re-enable on 2nd 0 write */\n"
+        "\tstruct intel_connector *connector;\n"
+        "\tstruct intel_crtc *crtc;\n"
+        "\tstruct intel_crtc_state *crtc_state;\n"
+        "\tstruct drm_i915_private *i915;\n"
+        "\tstruct intel_panel *panel;\n"
+        "\tu32 hw_level;\n\n"
+        "\tif (!conn_state)\n"
+        "\t\treturn;\n\n"
+        "\tconnector = to_intel_connector(conn_state->connector);\n"
+        "\tcrtc = conn_state->crtc ? to_intel_crtc(conn_state->crtc) : NULL;\n"
+        "\tcrtc_state = (crtc && crtc->base.state) ? to_intel_crtc_state(crtc->base.state) : NULL;\n"
+        "\ti915 = to_i915(connector->base.dev);\n"
+        "\tpanel = &connector->panel;\n\n"
+        "\tif (!panel->backlight.present)\n"
+        "\t\treturn;\n\n"
+        "\t/* TR10RS1: cut eDP backlight power (PP_CONTROL) on 0 & never re-enable on 2nd 0 write;\n"
+        "\t * guard NULL conn_state->crtc so light@2.0-service never oopses holding connection_mutex. */\n"
         "\tif (user_level == 0) {\n"
-        "\t\tif (panel->backlight.power)\n"
-        "\t\t\tpanel->backlight.power(connector, false);\n"
-        "\t\tif (panel->backlight.enabled)\n"
+        "\t\tif (panel->backlight.enabled) {\n"
+        "\t\t\tif (panel->backlight.power)\n"
+        "\t\t\t\tpanel->backlight.power(connector, false);\n"
         "\t\t\tintel_backlight_disable(conn_state);\n"
-        "\t} else if (!panel->backlight.enabled) {\n"
+        "\t\t}\n"
+        "\t} else if (!panel->backlight.enabled && crtc_state &&\n"
+        "\t\t   crtc_state->uapi.crtc && crtc_state->uapi.active) {\n"
         "\t\tpanel->backlight.level = scale_user_to_hw(connector, user_level, user_max);\n"
         "\t\tintel_backlight_enable(crtc_state, conn_state);\n"
         "\t\tif (panel->backlight.power)\n"
@@ -791,14 +828,44 @@ if "TR10RS1_USB_OTG_HOST" not in s7:
     assert en7_old in s7, "extcon-axp288.c probe end needle not found"
     s7 = s7.replace(en7_old, en7_new, 1)
 
+    isr7_old = (
+        "\tstruct axp288_extcon_info *info = data;\n"
+        "\tint ret;\n\n"
+        "\tret = axp288_handle_chrg_det_event(info);"
+    )
+    isr7_new = (
+        "\tstruct axp288_extcon_info *info = data;\n"
+        "\tint ret;\n\n"
+        "\t/* TR10RS1: keep system awake 3s on VBUS/BC1.2 IRQ so DCP 2A charger enable finishes across s2idle */\n"
+        "\tpm_wakeup_event(info->dev, 3000);\n"
+        "\tret = axp288_handle_chrg_det_event(info);"
+    )
+    assert isr7_old in s7, "extcon-axp288.c isr needle not found"
+    s7 = s7.replace(isr7_old, isr7_new, 1)
+
+    sus7_old = (
+        "\tif (device_may_wakeup(dev))\n"
+        "\t\tenable_irq_wake(info->irq[VBUS_RISING_IRQ]);"
+    )
+    sus7_new = (
+        "\tif (device_may_wakeup(dev)) {\n"
+        "\t\tenable_irq_wake(info->irq[VBUS_RISING_IRQ]);\n"
+        "\t\tenable_irq_wake(info->irq[BC_USB_CHNG_IRQ]);\n"
+        "\t}"
+    )
+    assert sus7_old in s7, "extcon-axp288.c suspend needle not found"
+    s7 = s7.replace(sus7_old, sus7_new, 1)
+
     res7_old = (
         "\tif (device_may_wakeup(dev))\n"
         "\t\tdisable_irq_wake(info->irq[VBUS_RISING_IRQ]);\n\n"
         "\treturn 0;"
     )
     res7_new = (
-        "\tif (device_may_wakeup(dev))\n"
-        "\t\tdisable_irq_wake(info->irq[VBUS_RISING_IRQ]);\n\n"
+        "\tif (device_may_wakeup(dev)) {\n"
+        "\t\tdisable_irq_wake(info->irq[BC_USB_CHNG_IRQ]);\n"
+        "\t\tdisable_irq_wake(info->irq[VBUS_RISING_IRQ]);\n"
+        "\t}\n\n"
         "\tif (info && info->otg_id)\n"
         "\t\tmod_delayed_work(system_long_wq, &info->otg_id_work, msecs_to_jiffies(100));\n"
         "\tif (info && info->otg_mux && !info->otg_host_active) {\n"
@@ -2564,8 +2631,12 @@ if "TR10RS1_AXP288_FG_CAL" not in s34:
     )
     assert fg34_old in s34, "axp288_fuel_gauge.c DES_CAP1 needle not found"
     s34 = s34.replace(fg34_old, fg34_new, 1)
+    upd34_old = "#define AXP288_REG_UPDATE_INTERVAL\t\t(60 * HZ)"
+    upd34_new = "#define AXP288_REG_UPDATE_INTERVAL\t\t(5 * HZ)"
+    assert upd34_old in s34, "axp288_fuel_gauge.c AXP288_REG_UPDATE_INTERVAL needle not found"
+    s34 = s34.replace(upd34_old, upd34_new, 1)
     open(p34, "w", encoding="utf-8", newline="\n").write(s34)
-    print("Patched drivers/power/supply/axp288_fuel_gauge.c (TR10RS1 RS1_TCL_8100 OCV + 6456mAh DES_CAP)")
+    print("Patched drivers/power/supply/axp288_fuel_gauge.c (TR10RS1 RS1_TCL_8100 OCV + 6456mAh DES_CAP + 5s refresh)")
 
 # 35) Keep Clang + ThinLTO for the entire kernel, but disable ThinLTO ONLY on the fragile staging
 #     Intel AtomISP2400 driver & sensor modules (still compiled with Clang, just without LTO reordering).
@@ -2730,8 +2801,25 @@ if "TR10RS1_PM_PREP_NETLINK" not in s37c:
     )
     assert sn37_old in s37c, "os_intfs.c rtw_suspend_normal needle not found"
     s37c = s37c.replace(sn37_old, sn37_new, 1)
+
+    roam37_old = (
+        "\tif (rtw_chk_roam_flags(padapter, RTW_ROAM_ON_RESUME)) {\n"
+        "\t\tif (check_fwstate(pmlmepriv, WIFI_STATION_STATE)\n"
+        "\t\t\t&& check_fwstate(pmlmepriv, _FW_LINKED)) {\n"
+        "\t\t\trtw_set_to_roam(padapter, 1);\n"
+        "\t\t}\n"
+        "\t}"
+    )
+    roam37_new = (
+        "\t/* TR10RS1_SUSPEND_DISCO: never set to_roam=1 on suspend, otherwise rtw_indicate_disconnect()\n"
+        "\t * skips cfg80211_disconnected() and leaves wdev->connected stuck true (-EALREADY on resume). */\n"
+        "\trtw_set_to_roam(padapter, 0);"
+    )
+    assert roam37_old in s37c, "os_intfs.c rtw_suspend_free_assoc_resource roam needle not found"
+    s37c = s37c.replace(roam37_old, roam37_new, 1)
+
     open(p37c, "w", encoding="utf-8", newline="\n").write(s37c)
-    print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c (skip NETLINK disconnect inside dpm_suspend)")
+    print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c (pre-freeze disconnect + fix cfg80211 -EALREADY on resume)")
 
 p37d = "drivers/staging/rtl8723bs/os_dep/sdio_intf.c"
 s37d = open(p37d, "r", encoding="utf-8").read()
@@ -2771,7 +2859,7 @@ if "TR10RS1_PM_PREP_NETLINK" not in s37d:
         "\t\tif (dvobj->pm_prep_done) {\n"
         "\t\t\tdvobj->pm_prep_done = false;\n"
         "\t\t\tif (padapter && padapter->pnetdev)\n"
-        "\t\t\t\tnetif_wake_queue(padapter->pnetdev);\n"
+        "\t\t\t\trtw_netif_wake_queue(padapter->pnetdev);\n"
         "\t\t}\n"
         "\t\tbreak;\n"
         "\tdefault:\n"
@@ -2818,8 +2906,54 @@ if "TR10RS1_PM_PREP_NETLINK" not in s37e:
     )
     assert cn37_old in s37e, "ioctl_cfg80211.c connect needle not found"
     s37e = s37e.replace(cn37_old, cn37_new, 1)
+
+    dc37_old = (
+        "\tif (!padapter->mlmepriv.not_indic_disco) {\n"
+        "\t\tif (check_fwstate(&padapter->mlmepriv, _FW_LINKED)) {\n"
+        "\t\t\tcfg80211_disconnected(padapter->pnetdev, 0,"
+    )
+    dc37_new = (
+        "\tif (!padapter->mlmepriv.not_indic_disco) {\n"
+        "\t\tif (check_fwstate(&padapter->mlmepriv, _FW_LINKED) || pwdev->connected) {\n"
+        "\t\t\tcfg80211_disconnected(padapter->pnetdev, 0,"
+    )
+    assert dc37_old in s37e, "ioctl_cfg80211.c indicate_disconnect needle not found"
+    s37e = s37e.replace(dc37_old, dc37_new, 1)
+
     open(p37e, "w", encoding="utf-8", newline="\n").write(s37e)
-    print("Patched drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c (block scan/connect during suspend prep)")
+    print("Patched drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c (suspend prep guard + pwdev->connected disconnect)")
+
+p37f = "drivers/staging/rtl8723bs/os_dep/mlme_linux.c"
+s37f = open(p37f, "r", encoding="utf-8").read()
+if "TR10RS1_WAKE_ALL_TXQ" not in s37f:
+    wq37_old = "\tnetif_carrier_on(adapter->pnetdev);\n"
+    wq37_new = (
+        "\tnetif_carrier_on(adapter->pnetdev);\n"
+        "\t/* TR10RS1_WAKE_ALL_TXQ: ensure all 4 WMM TX queues are awake so EAPOL 2/4 never drops */\n"
+        "\trtw_netif_wake_queue(adapter->pnetdev);\n"
+    )
+    assert wq37_old in s37f, "mlme_linux.c rtw_os_indicate_connect needle not found"
+    s37f = s37f.replace(wq37_old, wq37_new, 1)
+    open(p37f, "w", encoding="utf-8", newline="\n").write(s37f)
+    print("Patched drivers/staging/rtl8723bs/os_dep/mlme_linux.c (wake all 4 WMM TX queues on connect)")
+
+# 39) Intel MEI/TXE S0i3 NETLINK abort fix (drivers/misc/mei/bus.c):
+#     Keep mei_txe bound so 0000:00:1a.0 (SEC) enters D3 on suspend (required for true hardware S0i3
+#     instead of stopping at S0i2), while suppressing mei::* child kobject_uevent broadcasts during
+#     mei_stop()/dpm_suspend() so Android 8.1 healthd EPOLLWAKEUP NETLINK never aborts s2idle!
+p39 = "drivers/misc/mei/bus.c"
+s39 = open(p39, "r", encoding="utf-8").read()
+if "TR10RS1_MEI_NO_UEVENT" not in s39:
+    m39_old = "\tret = device_add(&cldev->dev);\n"
+    m39_new = (
+        "\t/* TR10RS1_MEI_NO_UEVENT: keep mei_txe bound for SEC D3/S0i3 without NETLINK uevent abort */\n"
+        "\tdev_set_uevent_suppress(&cldev->dev, true);\n"
+        "\tret = device_add(&cldev->dev);\n"
+    )
+    assert m39_old in s39, "mei/bus.c device_add needle not found"
+    s39 = s39.replace(m39_old, m39_new, 1)
+    open(p39, "w", encoding="utf-8", newline="\n").write(s39)
+    print("Patched drivers/misc/mei/bus.c (TR10RS1_MEI_NO_UEVENT: true S0i3 without NETLINK abort)")
 
 # 38) Intel Bay Trail efilinux reboot-to-droidboot/recovery fix (drivers/firmware/efi/efibc.c):
 #     Upstream Linux efibc.c writes wdata[l] = L'\0' but passes len=l (without the UTF-16 NUL

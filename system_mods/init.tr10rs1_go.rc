@@ -78,6 +78,8 @@ on boot
     write /sys/devices/system/cpu/cpu3/cpufreq/scaling_max_freq 1833000
 
     # Runtime PM PCI Bay Trail para permitir S0i3 profundo (evita calentamiento y drenaje en suspensión)
+    setprop power.nonboot-cpu-off 0
+    setprop wlan.no-unload-driver 1
     write /sys/bus/pci/devices/0000:00:02.0/power/control auto
     write /sys/bus/pci/devices/0000:00:03.0/power/control auto
     write /sys/bus/pci/devices/0000:00:14.0/power/control auto

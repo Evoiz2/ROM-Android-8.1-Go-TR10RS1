@@ -74,7 +74,10 @@ ro.iio.accel.quirks=no-trig
 ro.iio.accel.order=102
 
 # --- Suspensión profunda Bay Trail s2idle / S0i3 (libsuspend) ---
+# Evitar CPU hotplug-off en power.x86.so (deadlock al despertar en Bay Trail) y evitar rmmod Wi-Fi
 sleep.state=mem
+power.nonboot-cpu-off=0
+wlan.no-unload-driver=1
 
 # --- Cámaras nativas AtomISP2400 (0=trasera OV2680 /dev/video0, 1=frontal GC0310 /dev/video1) ---
 hal.camera.0=0,0
