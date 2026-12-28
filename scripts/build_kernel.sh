@@ -157,9 +157,39 @@ if "TR10RS1_LPSS_PWM0_LOOKUP" not in s2:
     open(p2, "w", encoding="utf-8", newline="\n").write(s2)
     print("Patched drivers/pwm/pwm-lpss-platform.c for TR10RS1 LPSS PWM0 lookup")
 
+# 2b) Intel LPSS PWM (drivers/pwm/pwm-lpss.c):
+#     On Bay Trail LPSS PWM0, clearing PWM_ENABLE mid-HIGH freezes SIO_PWM0 permanently HIGH
+#     (causing a glowing-black screen when brightness drops to 0). Always latch 0% duty (0xFF)
+#     and wait >=3 full 32kHz periods for the pin to settle LOW before clearing PWM_ENABLE.
+p2b = "drivers/pwm/pwm-lpss.c"
+s2b = open(p2b, "r", encoding="utf-8").read()
+if "TR10RS1_PWM_LPSS_ZERO_OFF" not in s2b:
+    dis2b_old = (
+        "\t} else if (pwm_is_enabled(pwm)) {\n"
+        "\t\tpwm_lpss_write(pwm, pwm_lpss_read(pwm) & ~PWM_ENABLE);\n"
+        "\t\tpm_runtime_put(chip->dev);\n"
+        "\t}"
+    )
+    dis2b_new = (
+        "\t} else if (pwm_is_enabled(pwm)) {\n"
+        "\t\t/* TR10RS1_PWM_LPSS_ZERO_OFF: drive 0% duty & settle LOW before clearing PWM_ENABLE */\n"
+        "\t\tif (!pwm_lpss_is_updating(pwm)) {\n"
+        "\t\t\tpwm_lpss_prepare(lpwm, pwm, 0, state->period ? state->period : 31250);\n"
+        "\t\t\tpwm_lpss_wait_for_update(pwm);\n"
+        "\t\t}\n"
+        "\t\tusleep_range(100, 200);\n"
+        "\t\tpwm_lpss_write(pwm, pwm_lpss_read(pwm) & ~PWM_ENABLE);\n"
+        "\t\tpm_runtime_put(chip->dev);\n"
+        "\t}"
+    )
+    assert dis2b_old in s2b, "pwm-lpss.c pwm_lpss_apply disable needle not found"
+    s2b = s2b.replace(dis2b_old, dis2b_new, 1)
+    open(p2b, "w", encoding="utf-8", newline="\n").write(s2b)
+    print("Patched drivers/pwm/pwm-lpss.c (TR10RS1_PWM_LPSS_ZERO_OFF: prevent SIO_PWM0 stuck-HIGH on disable)")
+
 # 3) Intel i915 backlight (drivers/gpu/drm/i915/display/intel_backlight.c):
-#    Use LPSS external PWM0 on Valleyview eDP (TR10RS1), guard NULL vbt.dsi.config, turn off PWM at level 0,
-#    and fall back cleanly to vlv_pwm_funcs if pwm_soc_backlight is unavailable
+#    Use LPSS external PWM0 on Valleyview eDP (TR10RS1), guard NULL vbt.dsi.config,
+#    keep PWM enabled while latching duty=0 before disable, and fall back cleanly to vlv_pwm_funcs
 p3 = "drivers/gpu/drm/i915/display/intel_backlight.c"
 s3 = open(p3, "r", encoding="utf-8").read()
 if "TR10RS1_VLV_EDP_EXT_PWM" not in s3:
@@ -172,12 +202,11 @@ if "TR10RS1_VLV_EDP_EXT_PWM" not in s3:
         "}"
     )
     set3_new = (
-        "/* TR10RS1_VLV_EDP_EXT_PWM: disable PWM cleanly when level == 0 */\n"
+        "/* TR10RS1_VLV_EDP_EXT_PWM: keep pwm_state.enabled intact so duty=0 latches before disable */\n"
         "static void ext_pwm_set_backlight(const struct drm_connector_state *conn_state, u32 level)\n"
         "{\n"
         "\tstruct intel_panel *panel = &to_intel_connector(conn_state->connector)->panel;\n\n"
         "\tpwm_set_relative_duty_cycle(&panel->backlight.pwm_state, level, 100);\n"
-        "\tpanel->backlight.pwm_state.enabled = (level != 0);\n"
         "\tpwm_apply_might_sleep(panel->backlight.pwm, &panel->backlight.pwm_state);\n"
         "}"
     )
@@ -928,10 +957,15 @@ if "TR10RS1_WIFI_RESUME_FIX" not in s9a:
         ("static uint rtw_max_roaming_times = 2;", "static uint rtw_max_roaming_times = 0;"),
         (
             "\tnetif_device_attach(pnetdev);\n\tnetif_carrier_on(pnetdev);",
-            "\t/* TR10RS1_WIFI_RESUME_FIX: notify wpa_supplicant cleanly after suspend */\n"
+            "\t/* TR10RS1_WIFI_RESUME_FIX: clear silent-suspend flag & notify wpa_supplicant cleanly after S0i3 */\n"
             "\tnetif_device_attach(pnetdev);\n"
+            "\tpadapter->mlmepriv.not_indic_disco = 0;\n"
+            "\trtw_set_to_roam(padapter, 0);\n"
             "\tnetif_carrier_off(pnetdev);\n"
-            "\trtw_indicate_disconnect(padapter);",
+            "\tif (check_fwstate(pmlmepriv, _FW_LINKED) ||\n"
+            "\t    (padapter->rtw_wdev && padapter->rtw_wdev->connected))\n"
+            "\t\trtw_indicate_disconnect(padapter);\n"
+            "\trtw_netif_wake_queue(pnetdev);",
         ),
     ]:
         assert old in s9a, f"os_intfs.c needle not found: {old}"
@@ -2730,40 +2764,16 @@ if "TR10RS1_RT5640_DMIC_AGC" not in s36:
     open(p36, "w", encoding="utf-8", newline="\n").write(s36)
     print("Patched sound/soc/codecs/rt5640.c (TR10RS1 factory DMIC_CLK=5 + DRC/AGC + Hardware Noise Gate)")
 
-# 37) RTL8723BS Option A S0i3 suspend fix: disconnect & drain NETLINK in PM_SUSPEND_PREPARE
-#     (before tasks freeze and pm_wakeup_pending arms) so dpm_suspend emits ZERO NETLINK events
-#     and eliminates the 60s 'Abort: Pending Wakeup Sources: NETLINK' loop.
-p37a = "drivers/staging/rtl8723bs/include/drv_types.h"
-s37a = open(p37a, "r", encoding="utf-8").read()
-if "TR10RS1_PM_PREP_NETLINK" not in s37a:
-    h37_old = "struct sdio_data intf_data;\n\n};"
-    h37_new = (
-        "struct sdio_data intf_data;\n\n"
-        "\t/* TR10RS1_PM_PREP_NETLINK: pre-freeze disconnect notifier to avoid s2idle NETLINK abort */\n"
-        "\tstruct notifier_block pm_nb;\n"
-        "\tbool pm_prep_done;\n"
-        "};"
-    )
-    assert h37_old in s37a, "drv_types.h dvobj_priv needle not found"
-    s37a = s37a.replace(h37_old, h37_new, 1)
-    open(p37a, "w", encoding="utf-8", newline="\n").write(s37a)
-    print("Patched drivers/staging/rtl8723bs/include/drv_types.h (pm_nb + pm_prep_done)")
-
-p37b = "drivers/staging/rtl8723bs/include/osdep_intf.h"
-s37b = open(p37b, "r", encoding="utf-8").read()
-if "rtw_pm_prepare_disconnect" not in s37b:
-    decl37_old = "void rtw_suspend_common(struct adapter *padapter);"
-    decl37_new = (
-        "void rtw_pm_prepare_disconnect(struct adapter *padapter);\n"
-        "void rtw_suspend_common(struct adapter *padapter);"
-    )
-    assert decl37_old in s37b, "osdep_intf.h rtw_suspend_common needle not found"
-    s37b = s37b.replace(decl37_old, decl37_new, 1)
-    open(p37b, "w", encoding="utf-8", newline="\n").write(s37b)
-
+# 37) RTL8723BS S0i3 silent-suspend + clean-resume fix (os_intfs.c, ioctl_cfg80211.c, mlme_linux.c):
+#     - During dpm_suspend (rtw_suspend_normal), set not_indic_disco=1 and skip netif_carrier_off() /
+#       cfg80211_disconnected() so ZERO RTNETLINK/NL80211 packets fire during suspend and ZERO pre-freeze
+#       disconnect events wake Android ConnectivityService/GnssLocationProvider WakeLocks.
+#     - On resume (rtw_resume_process_normal, Patch #9), clear not_indic_disco=0, force to_roam=0,
+#       notify cfg80211_disconnected() when pwdev->connected is true (prevents -EALREADY), and wake
+#       all 4 WMM TX queues (prevents EAPOL 2/4 drops).
 p37c = "drivers/staging/rtl8723bs/os_dep/os_intfs.c"
 s37c = open(p37c, "r", encoding="utf-8").read()
-if "TR10RS1_PM_PREP_NETLINK" not in s37c:
+if "TR10RS1_SILENT_SUSPEND" not in s37c:
     sn37_old = (
         "static void rtw_suspend_normal(struct adapter *padapter)\n"
         "{\n"
@@ -2775,29 +2785,15 @@ if "TR10RS1_PM_PREP_NETLINK" not in s37c:
         "\trtw_suspend_free_assoc_resource(padapter);"
     )
     sn37_new = (
-        "/* TR10RS1_PM_PREP_NETLINK: run carrier_off/disconnect before freeze so NETLINK drains cleanly */\n"
-        "void rtw_pm_prepare_disconnect(struct adapter *padapter)\n"
-        "{\n"
-        "\tstruct net_device *pnetdev;\n\n"
-        "\tif (!padapter || !padapter->bup || padapter->bDriverStopped || padapter->bSurpriseRemoved)\n"
-        "\t\treturn;\n"
-        "\tpnetdev = padapter->pnetdev;\n"
-        "\tif (pnetdev) {\n"
-        "\t\tnetif_carrier_off(pnetdev);\n"
-        "\t\trtw_netif_stop_queue(pnetdev);\n"
-        "\t}\n"
-        "\trtw_suspend_free_assoc_resource(padapter);\n"
-        "}\n\n"
+        "/* TR10RS1_SILENT_SUSPEND: skip netif_carrier_off & nl80211 disconnect during dpm_suspend;\n"
+        " * disconnect is delivered cleanly on resume in rtw_resume_process_normal(). */\n"
         "static void rtw_suspend_normal(struct adapter *padapter)\n"
         "{\n"
         "\tstruct net_device *pnetdev = padapter->pnetdev;\n\n"
-        "\tif (!padapter->dvobj || !padapter->dvobj->pm_prep_done) {\n"
-        "\t\tif (pnetdev) {\n"
-        "\t\t\tnetif_carrier_off(pnetdev);\n"
-        "\t\t\trtw_netif_stop_queue(pnetdev);\n"
-        "\t\t}\n"
-        "\t\trtw_suspend_free_assoc_resource(padapter);\n"
-        "\t}"
+        "\tif (pnetdev)\n"
+        "\t\trtw_netif_stop_queue(pnetdev);\n\n"
+        "\tpadapter->mlmepriv.not_indic_disco = 1;\n"
+        "\trtw_suspend_free_assoc_resource(padapter);"
     )
     assert sn37_old in s37c, "os_intfs.c rtw_suspend_normal needle not found"
     s37c = s37c.replace(sn37_old, sn37_new, 1)
@@ -2818,95 +2814,30 @@ if "TR10RS1_PM_PREP_NETLINK" not in s37c:
     assert roam37_old in s37c, "os_intfs.c rtw_suspend_free_assoc_resource roam needle not found"
     s37c = s37c.replace(roam37_old, roam37_new, 1)
 
-    open(p37c, "w", encoding="utf-8", newline="\n").write(s37c)
-    print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c (pre-freeze disconnect + fix cfg80211 -EALREADY on resume)")
-
-p37d = "drivers/staging/rtl8723bs/os_dep/sdio_intf.c"
-s37d = open(p37d, "r", encoding="utf-8").read()
-if "TR10RS1_PM_PREP_NETLINK" not in s37d:
-    inc37d_old = "#include <linux/jiffies.h>\n"
-    inc37d_new = "#include <linux/jiffies.h>\n#include <linux/suspend.h>\n"
-    assert inc37d_old in s37d, "sdio_intf.c include needle not found"
-    s37d = s37d.replace(inc37d_old, inc37d_new, 1)
-
-    init37_old = "\trtw_ndev_notifier_register();\n\tstatus = _SUCCESS;"
-    init37_new = (
-        "\trtw_ndev_notifier_register();\n"
-        "\tdvobj->pm_prep_done = false;\n"
-        "\tdvobj->pm_nb.notifier_call = rtw_sdio_pm_notify;\n"
-        "\tregister_pm_notifier(&dvobj->pm_nb);\n"
-        "\tstatus = _SUCCESS;"
+    res37_old = (
+        "\tif (!padapter) {\n"
+        "\t\tret = -1;\n"
+        "\t\tgoto exit;\n"
+        "\t}\n\n"
+        "\tpnetdev = padapter->pnetdev;"
     )
-    assert init37_old in s37d, "sdio_intf.c rtw_drv_init needle not found"
-
-    nb37_anchor = "static int rtw_drv_init(\n"
-    nb37_fn = (
-        "/* TR10RS1_PM_PREP_NETLINK: disconnect & drain NETLINK in PM_SUSPEND_PREPARE before freeze */\n"
-        "static int rtw_sdio_pm_notify(struct notifier_block *nb, unsigned long action, void *data)\n"
-        "{\n"
-        "\tstruct dvobj_priv *dvobj = container_of(nb, struct dvobj_priv, pm_nb);\n"
-        "\tstruct adapter *padapter = dvobj->if1;\n\n"
-        "\tswitch (action) {\n"
-        "\tcase PM_SUSPEND_PREPARE:\n"
-        "\t\tif (padapter && padapter->bup && !padapter->bDriverStopped &&\n"
-        "\t\t    !padapter->bSurpriseRemoved && !dvobj->pm_prep_done) {\n"
-        "\t\t\tdvobj->pm_prep_done = true;\n"
-        "\t\t\trtw_pm_prepare_disconnect(padapter);\n"
-        "\t\t\tmsleep(200);\n"
-        "\t\t}\n"
-        "\t\tbreak;\n"
-        "\tcase PM_POST_SUSPEND:\n"
-        "\t\tif (dvobj->pm_prep_done) {\n"
-        "\t\t\tdvobj->pm_prep_done = false;\n"
-        "\t\t\tif (padapter && padapter->pnetdev)\n"
-        "\t\t\t\trtw_netif_wake_queue(padapter->pnetdev);\n"
-        "\t\t}\n"
-        "\t\tbreak;\n"
-        "\tdefault:\n"
-        "\t\tbreak;\n"
+    res37_new = (
+        "\tif (!padapter) {\n"
+        "\t\tret = -1;\n"
+        "\t\tgoto exit;\n"
         "\t}\n"
-        "\treturn NOTIFY_DONE;\n"
-        "}\n\n"
-        + nb37_anchor
+        "\tpadapter->mlmepriv.not_indic_disco = 0;\n\n"
+        "\tpnetdev = padapter->pnetdev;"
     )
-    assert nb37_anchor in s37d, "sdio_intf.c rtw_drv_init header needle not found"
-    s37d = s37d.replace(nb37_anchor, nb37_fn, 1)
-    s37d = s37d.replace(init37_old, init37_new, 1)
+    assert res37_old in s37c, "os_intfs.c rtw_resume_process_normal start needle not found"
+    s37c = s37c.replace(res37_old, res37_new, 1)
 
-    rem37_old = "\tdvobj->processing_dev_remove = true;\n"
-    rem37_new = (
-        "\tunregister_pm_notifier(&dvobj->pm_nb);\n"
-        "\tdvobj->pm_prep_done = false;\n"
-        "\tdvobj->processing_dev_remove = true;\n"
-    )
-    assert rem37_old in s37d, "sdio_intf.c rtw_dev_remove needle not found"
-    s37d = s37d.replace(rem37_old, rem37_new, 1)
-    open(p37d, "w", encoding="utf-8", newline="\n").write(s37d)
-    print("Patched drivers/staging/rtl8723bs/os_dep/sdio_intf.c (PM_SUSPEND_PREPARE notifier)")
+    open(p37c, "w", encoding="utf-8", newline="\n").write(s37c)
+    print("Patched drivers/staging/rtl8723bs/os_dep/os_intfs.c (TR10RS1_SILENT_SUSPEND + clean resume disconnect)")
 
 p37e = "drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c"
 s37e = open(p37e, "r", encoding="utf-8").read()
-if "TR10RS1_PM_PREP_NETLINK" not in s37e:
-    sc37_old = "\tpmlmepriv = &padapter->mlmepriv;\n"
-    sc37_new = (
-        "\tpmlmepriv = &padapter->mlmepriv;\n"
-        "\t/* TR10RS1_PM_PREP_NETLINK: reject scan during PM_SUSPEND_PREPARE drain window */\n"
-        "\tif (padapter->dvobj && padapter->dvobj->pm_prep_done) {\n"
-        "\t\tret = -EBUSY;\n"
-        "\t\tgoto exit;\n"
-        "\t}\n"
-    )
-    assert sc37_old in s37e, "ioctl_cfg80211.c scan needle not found"
-    s37e = s37e.replace(sc37_old, sc37_new, 1)
-
-    cn37_old = "\tif (adapter_wdev_data(padapter)->block == true) {"
-    cn37_new = (
-        "\tif (adapter_wdev_data(padapter)->block == true ||\n"
-        "\t    (padapter->dvobj && padapter->dvobj->pm_prep_done)) {"
-    )
-    assert cn37_old in s37e, "ioctl_cfg80211.c connect needle not found"
-    s37e = s37e.replace(cn37_old, cn37_new, 1)
-
+if "pwdev->connected" not in s37e:
     dc37_old = (
         "\tif (!padapter->mlmepriv.not_indic_disco) {\n"
         "\t\tif (check_fwstate(&padapter->mlmepriv, _FW_LINKED)) {\n"
@@ -2921,7 +2852,7 @@ if "TR10RS1_PM_PREP_NETLINK" not in s37e:
     s37e = s37e.replace(dc37_old, dc37_new, 1)
 
     open(p37e, "w", encoding="utf-8", newline="\n").write(s37e)
-    print("Patched drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c (suspend prep guard + pwdev->connected disconnect)")
+    print("Patched drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c (pwdev->connected disconnect on resume)")
 
 p37f = "drivers/staging/rtl8723bs/os_dep/mlme_linux.c"
 s37f = open(p37f, "r", encoding="utf-8").read()
@@ -2934,8 +2865,23 @@ if "TR10RS1_WAKE_ALL_TXQ" not in s37f:
     )
     assert wq37_old in s37f, "mlme_linux.c rtw_os_indicate_connect needle not found"
     s37f = s37f.replace(wq37_old, wq37_new, 1)
+
+    od37_old = (
+        "\tnetif_carrier_off(adapter->pnetdev); /*  Do it first for tx broadcast pkt after disconnection issue! */\n\n"
+        "\trtw_cfg80211_indicate_disconnect(adapter);"
+    )
+    od37_new = (
+        "\t/* TR10RS1_SILENT_SUSPEND: suppress RTNETLINK carrier_off & nl80211 disconnect while suspending */\n"
+        "\tif (!adapter->mlmepriv.not_indic_disco) {\n"
+        "\t\tnetif_carrier_off(adapter->pnetdev);\n"
+        "\t\trtw_cfg80211_indicate_disconnect(adapter);\n"
+        "\t}"
+    )
+    assert od37_old in s37f, "mlme_linux.c rtw_os_indicate_disconnect needle not found"
+    s37f = s37f.replace(od37_old, od37_new, 1)
+
     open(p37f, "w", encoding="utf-8", newline="\n").write(s37f)
-    print("Patched drivers/staging/rtl8723bs/os_dep/mlme_linux.c (wake all 4 WMM TX queues on connect)")
+    print("Patched drivers/staging/rtl8723bs/os_dep/mlme_linux.c (silent suspend + wake all 4 WMM TX queues on connect)")
 
 # 39) Intel MEI/TXE S0i3 NETLINK abort fix (drivers/misc/mei/bus.c):
 #     Keep mei_txe bound so 0000:00:1a.0 (SEC) enters D3 on suspend (required for true hardware S0i3
