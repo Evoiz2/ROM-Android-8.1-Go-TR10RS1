@@ -7,6 +7,10 @@
 
 stop powerbtnd 2>/dev/null || true
 
+# Reducir escrituras innecesarias en eMMC (/data) y fijar GPU Bay Trail mínima en RP1 (312 MHz)
+mount -o remount,noatime,nodiratime,commit=60 /data 2>/dev/null || true
+echo 312 > /sys/class/drm/card0/gt_min_freq_mhz 2>/dev/null || true
+
 # 1) Activar USB ConfigFS (ADB) INMEDIATAMENTE (antes del loop de settings) con detección dinámica de UDC
 setprop service.adb.tcp.port 5555
 UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
@@ -62,8 +66,15 @@ while [ $i -lt 60 ]; do
         # Conceder permisos de almacenamiento a Galería AOSP (Gallery3d targetSdk>=23 sin diálogo runtime)
         pm grant com.android.gallery3d android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true
         pm grant com.android.gallery3d android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null || true
+        # Desactivar los 3 servicios de ubicación residentes de microG (tablet sin GPS; ahorra ~30-33 MB RAM
+        # en reposo manteniendo Signature Spoofing y microG operativo bajo demanda para apps)
+        pm disable com.google.android.gms/org.microg.gms.location.provider.FusedLocationProviderService >/dev/null 2>&1 || true
+        pm disable com.google.android.gms/org.microg.gms.location.provider.NetworkLocationProviderService >/dev/null 2>&1 || true
+        pm disable com.google.android.gms/org.microg.gms.location.provider.GeocodeProviderService >/dev/null 2>&1 || true
         # Evitar que Aurora Store quede residente en segundo plano (~23 MB RAM)
         cmd appops set com.aurora.store RUN_IN_BACKGROUND ignore 2>/dev/null || true
+        # Compilar en segundo plano el perfil caliente de NewPipe (reduce CPU y temperatura en 720p)
+        (sleep 50; cmd package compile -m speed-profile org.schabi.newpipe >/dev/null 2>&1 || true) &
         break
     fi
     sleep 2
