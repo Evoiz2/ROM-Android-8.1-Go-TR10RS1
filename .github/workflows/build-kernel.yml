@@ -2,11 +2,6 @@ name: Build Kernel 6.6 LTS (TR10RS1)
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'kernel/**'
-      - 'scripts/build_kernel.sh'
-      - '.github/workflows/build-kernel.yml'
 
 jobs:
   build-kernel:
