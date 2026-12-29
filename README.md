@@ -21,20 +21,12 @@ ROM personalizada basada en **Android-x86 8.1-r6 (`x86` 32-bit, API 27)** con **
 - **Aplicaciones FOSS y compatibilidad ARM:** **Intel Houdini 8** (`armeabi-v7a`), **microG 0.3.18** con *Signature Spoofing*, **Google Android System WebView 122** (`single-process`), **Rootless Launcher3 Go v3.9.1**, **Aurora Store**, **Via Browser** y **NewPipe 0.29.3**.
 - **Empaquetado compatible con `droidboot`:** `boot.img` estándar (`ANDROID!`, page size 2048), tabla GPT `partition.tbl` y `system.img` en formato **Android Sparse v1.0**.
 
-## Compilación en GitHub Actions
+## Agradecimientos
 
-1. Ve a la pestaña **Actions** del repositorio.
-2. Ejecuta manualmente **`Build ROM Android 8.1 Go (TR10RS1)`** (`workflow_dispatch`). Opcionalmente puedes pasar un `kernel_artifact_run_id` para reutilizar un kernel ya compilado.
-3. Descarga `ROM-Android-8.1-Go-TR10RS1` desde **Artifacts** (o `tr10rs1-boot-img` para pruebas rápidas de kernel).
-
-## Instalación
-
-1. Extrae el archivo `ROM.ANDROID.8.1.GO.TR10RS1.zip`.
-2. Inicia la tablet en modo **Droidboot** (`adb reboot bootloader` o `Volumen+` + `Power`).
-3. Ejecuta el script de instalación (`flash_tr10rs1.bat` en Windows o `flash_tr10rs1.sh` en Linux). Usa el modo actualización (`--update`) si ya tienes esta ROM y deseas conservar tus datos.
+Un agradecimiento especial a **[PotatoCharge](https://github.com/PotatoCharge)** por hacer posible todo este proyecto gracias a su trabajo pionero en **[ROM-Android-6.0-TR10RS1](https://github.com/PotatoCharge/ROM-Android-6.0-TR10RS1)**, que sirvió como base fundamental de particionado, Droidboot e ingeniería de hardware para la Canaima TR10RS1.
 
 ## Repositorios relacionados y créditos
 
 - **Kernel 6.6 LTS para TR10RS1:** [Evoiz2/kernel-tr10rs1-6.6](https://github.com/Evoiz2/kernel-tr10rs1-6.6)
 - **Versión Android 11 Go:** [Evoiz2/ROM-Android-11-Go-TR10RS1](https://github.com/Evoiz2/ROM-Android-11-Go-TR10RS1)
-- **Referencias base:** [Android-x86 8.1-r6](https://www.android-x86.org/), [Darkmatter-kernel](https://github.com/hmtheboy154/Darkmatter-kernel) y los aportes de particionado/Droidboot de [PotatoCharge/ROM-Android-6.0-TR10RS1](https://github.com/PotatoCharge/ROM-Android-6.0-TR10RS1).
+- **Referencias base:** [Android-x86 8.1-r6](https://www.android-x86.org/) y [Darkmatter-kernel](https://github.com/hmtheboy154/Darkmatter-kernel).
