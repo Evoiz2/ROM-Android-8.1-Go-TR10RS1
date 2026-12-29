@@ -44,6 +44,8 @@ while [ $i -lt 60 ]; do
         settings put global adb_enabled 1
         settings put global development_settings_enabled 1
         settings put global enable_freeform_support 0
+        # Evitar apertura accidental de Cámara por doble toque/rebote en botón Power
+        settings put secure camera_double_tap_power_gesture_disabled 1
         if [ "$(settings get global tr10rs1_go_init)" != "5" ]; then
             # Escalas > 0 evitan el bug de Recents vacío en Android 8.1 Go manteniendo transiciones rápidas
             settings put global window_animation_scale 0.25

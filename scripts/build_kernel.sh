@@ -1058,10 +1058,143 @@ if "TR10RS1_SDIO_NO_PM" not in s9e:
     print("Patched drivers/mmc/host/sdhci-acpi.c (no SDIO PM + synchronous MMC probe)")
 
 # 10) AXP288 power button (drivers/input/misc/axp20x-pek.c):
-#     Do not swallow AXP288_IRQ_POKN in resume_noirq so Android wakes the screen on 1st Power tap
+#     1) Do not swallow AXP288_IRQ_POKN in resume_noirq so Android wakes the screen on 1st Power tap
+#     2) Add 60ms release debounce (0ms press latency) so worn tactile switch chatter during long-press
+#        never splits hold into OFF/ON flicker or triggers accidental double-tap camera launch
 p10 = "drivers/input/misc/axp20x-pek.c"
 s10 = open(p10, "r", encoding="utf-8").read()
 if "TR10RS1_ANDROID_PEK_WAKE" not in s10:
+    inc10_old = "#include <linux/slab.h>\n"
+    inc10_new = (
+        "#include <linux/jiffies.h>\n"
+        "#include <linux/slab.h>\n"
+        "#include <linux/spinlock.h>\n"
+        "#include <linux/workqueue.h>\n"
+    )
+    assert inc10_old in s10, "axp20x-pek.c include needle not found"
+    s10 = s10.replace(inc10_old, inc10_new, 1)
+
+    st10_old = (
+        "struct axp20x_pek {\n"
+        "\tstruct axp20x_dev *axp20x;\n"
+        "\tstruct input_dev *input;\n"
+        "\tstruct axp20x_info *info;\n"
+        "\tint irq_dbr;\n"
+        "\tint irq_dbf;\n"
+        "};"
+    )
+    st10_new = (
+        "struct axp20x_pek {\n"
+        "\tstruct axp20x_dev *axp20x;\n"
+        "\tstruct input_dev *input;\n"
+        "\tstruct axp20x_info *info;\n"
+        "\tint irq_dbr;\n"
+        "\tint irq_dbf;\n"
+        "\tspinlock_t lock;\n"
+        "\tstruct delayed_work release_work;\n"
+        "\tbool pressed;\n"
+        "\tbool pending_release;\n"
+        "};"
+    )
+    assert st10_old in s10, "axp20x-pek.c struct needle not found"
+    s10 = s10.replace(st10_old, st10_new, 1)
+
+    irq10_old = (
+        "static irqreturn_t axp20x_pek_irq(int irq, void *pwr)\n"
+        "{\n"
+        "\tstruct input_dev *idev = pwr;\n"
+        "\tstruct axp20x_pek *axp20x_pek = input_get_drvdata(idev);\n\n"
+        "\t/*\n"
+        "\t * The power-button is connected to ground so a falling edge (dbf)\n"
+        "\t * means it is pressed.\n"
+        "\t */\n"
+        "\tif (irq == axp20x_pek->irq_dbf)\n"
+        "\t\tinput_report_key(idev, KEY_POWER, true);\n"
+        "\telse if (irq == axp20x_pek->irq_dbr)\n"
+        "\t\tinput_report_key(idev, KEY_POWER, false);\n\n"
+        "\tinput_sync(idev);\n\n"
+        "\treturn IRQ_HANDLED;\n"
+        "}"
+    )
+    irq10_new = (
+        "static void axp20x_pek_release_work(struct work_struct *work)\n"
+        "{\n"
+        "\tstruct axp20x_pek *axp20x_pek =\n"
+        "\t\tcontainer_of(work, struct axp20x_pek, release_work.work);\n"
+        "\tunsigned long flags;\n"
+        "\tbool report_up = false;\n\n"
+        "\tspin_lock_irqsave(&axp20x_pek->lock, flags);\n"
+        "\tif (axp20x_pek->pending_release && axp20x_pek->pressed) {\n"
+        "\t\taxp20x_pek->pending_release = false;\n"
+        "\t\taxp20x_pek->pressed = false;\n"
+        "\t\treport_up = true;\n"
+        "\t}\n"
+        "\tspin_unlock_irqrestore(&axp20x_pek->lock, flags);\n\n"
+        "\tif (report_up && axp20x_pek->input) {\n"
+        "\t\tinput_report_key(axp20x_pek->input, KEY_POWER, false);\n"
+        "\t\tinput_sync(axp20x_pek->input);\n"
+        "\t}\n"
+        "}\n\n"
+        "static void axp20x_pek_cancel_release(void *data)\n"
+        "{\n"
+        "\tstruct axp20x_pek *axp20x_pek = data;\n\n"
+        "\tcancel_delayed_work_sync(&axp20x_pek->release_work);\n"
+        "}\n\n"
+        "static irqreturn_t axp20x_pek_irq(int irq, void *pwr)\n"
+        "{\n"
+        "\tstruct input_dev *idev = pwr;\n"
+        "\tstruct axp20x_pek *axp20x_pek = input_get_drvdata(idev);\n"
+        "\tunsigned long flags;\n"
+        "\tbool report_down = false;\n\n"
+        "\t/* TR10RS1: 0ms press + 60ms release debounce filters tactile switch chatter */\n"
+        "\tif (irq == axp20x_pek->irq_dbf) {\n"
+        "\t\tspin_lock_irqsave(&axp20x_pek->lock, flags);\n"
+        "\t\taxp20x_pek->pending_release = false;\n"
+        "\t\tif (!axp20x_pek->pressed) {\n"
+        "\t\t\taxp20x_pek->pressed = true;\n"
+        "\t\t\treport_down = true;\n"
+        "\t\t}\n"
+        "\t\tspin_unlock_irqrestore(&axp20x_pek->lock, flags);\n"
+        "\t\tcancel_delayed_work(&axp20x_pek->release_work);\n"
+        "\t\tif (report_down) {\n"
+        "\t\t\tinput_report_key(idev, KEY_POWER, true);\n"
+        "\t\t\tinput_sync(idev);\n"
+        "\t\t}\n"
+        "\t} else if (irq == axp20x_pek->irq_dbr) {\n"
+        "\t\tspin_lock_irqsave(&axp20x_pek->lock, flags);\n"
+        "\t\taxp20x_pek->pending_release = true;\n"
+        "\t\tspin_unlock_irqrestore(&axp20x_pek->lock, flags);\n"
+        "\t\tmod_delayed_work(system_wq, &axp20x_pek->release_work,\n"
+        "\t\t\t\t msecs_to_jiffies(60));\n"
+        "\t}\n\n"
+        "\treturn IRQ_HANDLED;\n"
+        "}"
+    )
+    assert irq10_old in s10, "axp20x-pek.c irq handler needle not found"
+    s10 = s10.replace(irq10_old, irq10_new, 1)
+
+    prb10_old = "\tinput_set_drvdata(idev, axp20x_pek);\n"
+    prb10_new = (
+        "\tinput_set_drvdata(idev, axp20x_pek);\n"
+        "\tspin_lock_init(&axp20x_pek->lock);\n"
+        "\tINIT_DELAYED_WORK(&axp20x_pek->release_work, axp20x_pek_release_work);\n"
+        "\terror = devm_add_action_or_reset(&pdev->dev, axp20x_pek_cancel_release, axp20x_pek);\n"
+        "\tif (error)\n"
+        "\t\treturn error;\n"
+    )
+    assert prb10_old in s10, "axp20x-pek.c probe input_set_drvdata needle not found"
+    s10 = s10.replace(prb10_old, prb10_new, 1)
+
+    sus10_old = "\tstruct axp20x_pek *axp20x_pek = dev_get_drvdata(dev);\n\n\t/*"
+    sus10_new = (
+        "\tstruct axp20x_pek *axp20x_pek = dev_get_drvdata(dev);\n\n"
+        "\tif (axp20x_pek->input)\n"
+        "\t\tflush_delayed_work(&axp20x_pek->release_work);\n\n"
+        "\t/*"
+    )
+    assert sus10_old in s10, "axp20x-pek.c suspend needle not found"
+    s10 = s10.replace(sus10_old, sus10_new, 1)
+
     clr10_old = (
         "\tregmap_write(axp20x_pek->axp20x->regmap,\n"
         "\t\t     AXP20X_IRQ1_STATE + AXP288_IRQ_POKN / 8,\n"
@@ -1071,7 +1204,7 @@ if "TR10RS1_ANDROID_PEK_WAKE" not in s10:
     assert clr10_old in s10, "axp20x-pek.c resume_noirq POKN clear needle not found"
     s10 = s10.replace(clr10_old, clr10_new, 1)
     open(p10, "w", encoding="utf-8", newline="\n").write(s10)
-    print("Patched drivers/input/misc/axp20x-pek.c for Android Power wake")
+    print("Patched drivers/input/misc/axp20x-pek.c (Android Power wake + 60ms release debounce)")
 
 # 11) Intel iTCO watchdog (drivers/watchdog/iTCO_wdt.c):
 #     Always halt during suspend and ping on resume
@@ -2666,11 +2799,67 @@ if "TR10RS1_AXP288_FG_CAL" not in s34:
     assert fg34_old in s34, "axp288_fuel_gauge.c DES_CAP1 needle not found"
     s34 = s34.replace(fg34_old, fg34_new, 1)
     upd34_old = "#define AXP288_REG_UPDATE_INTERVAL\t\t(60 * HZ)"
-    upd34_new = "#define AXP288_REG_UPDATE_INTERVAL\t\t(5 * HZ)"
+    upd34_new = "#define AXP288_REG_UPDATE_INTERVAL_NS\t\t(5ULL * NSEC_PER_SEC)"
     assert upd34_old in s34, "axp288_fuel_gauge.c AXP288_REG_UPDATE_INTERVAL needle not found"
     s34 = s34.replace(upd34_old, upd34_new, 1)
+
+    inc34_old = "#include <linux/jiffies.h>\n"
+    inc34_new = "#include <linux/jiffies.h>\n#include <linux/ktime.h>\n#include <linux/pm.h>\n"
+    assert inc34_old in s34, "axp288_fuel_gauge.c include needle not found"
+    s34 = s34.replace(inc34_old, inc34_new, 1)
+
+    fld34_old = "\tunsigned long last_updated; /* in jiffies */"
+    fld34_new = "\tu64 last_updated; /* in boottime ns (advances across s2idle/S0i3) */"
+    assert fld34_old in s34, "axp288_fuel_gauge.c last_updated field needle not found"
+    s34 = s34.replace(fld34_old, fld34_new, 1)
+
+    chk34_old = "\tif (info->valid && time_before(jiffies, info->last_updated + AXP288_REG_UPDATE_INTERVAL))"
+    chk34_new = "\tif (info->valid && (ktime_get_boottime_ns() - info->last_updated) < AXP288_REG_UPDATE_INTERVAL_NS)"
+    assert chk34_old in s34, "axp288_fuel_gauge.c time_before needle not found"
+    s34 = s34.replace(chk34_old, chk34_new, 1)
+
+    set34_old = "\tinfo->last_updated = jiffies;"
+    set34_new = "\tinfo->last_updated = ktime_get_boottime_ns();"
+    assert set34_old in s34, "axp288_fuel_gauge.c last_updated assign needle not found"
+    s34 = s34.replace(set34_old, set34_new, 1)
+
+    drv34_old = (
+        "static struct platform_driver axp288_fuel_gauge_driver = {\n"
+        "\t.probe = axp288_fuel_gauge_probe,\n"
+        "\t.id_table = axp288_fg_id_table,\n"
+        "\t.driver = {\n"
+        "\t\t.name = DEV_NAME,\n"
+        "\t},\n"
+        "};"
+    )
+    drv34_new = (
+        "static int axp288_fuel_gauge_resume(struct device *dev)\n"
+        "{\n"
+        "\tstruct axp288_fg_info *info = dev_get_drvdata(dev);\n\n"
+        "\tif (info) {\n"
+        "\t\tmutex_lock(&info->lock);\n"
+        "\t\tinfo->valid = 0;\n"
+        "\t\tmutex_unlock(&info->lock);\n"
+        "\t\tif (info->bat)\n"
+        "\t\t\tpower_supply_changed(info->bat);\n"
+        "\t}\n"
+        "\treturn 0;\n"
+        "}\n\n"
+        "static DEFINE_SIMPLE_DEV_PM_OPS(axp288_fuel_gauge_pm_ops, NULL, axp288_fuel_gauge_resume);\n\n"
+        "static struct platform_driver axp288_fuel_gauge_driver = {\n"
+        "\t.probe = axp288_fuel_gauge_probe,\n"
+        "\t.id_table = axp288_fg_id_table,\n"
+        "\t.driver = {\n"
+        "\t\t.name = DEV_NAME,\n"
+        "\t\t.pm = pm_sleep_ptr(&axp288_fuel_gauge_pm_ops),\n"
+        "\t},\n"
+        "};"
+    )
+    assert drv34_old in s34, "axp288_fuel_gauge.c platform_driver needle not found"
+    s34 = s34.replace(drv34_old, drv34_new, 1)
+
     open(p34, "w", encoding="utf-8", newline="\n").write(s34)
-    print("Patched drivers/power/supply/axp288_fuel_gauge.c (TR10RS1 RS1_TCL_8100 OCV + 6456mAh DES_CAP + 5s refresh)")
+    print("Patched drivers/power/supply/axp288_fuel_gauge.c (TR10RS1 OCV + 6456mAh + 5s boottime + instant resume refresh)")
 
 # 35) Keep Clang + ThinLTO for the entire kernel, but disable ThinLTO ONLY on the fragile staging
 #     Intel AtomISP2400 driver & sensor modules (still compiled with Clang, just without LTO reordering).
