@@ -6,8 +6,8 @@ OUT_DIR="${OUT_DIR:-$ROOT_DIR/out/kernel_out}"
 LINUX_DIR="${LINUX_DIR:-$ROOT_DIR/work/linux}"
 KERNEL_REPO="${KERNEL_REPO:-https://github.com/Evoiz2/kernel-tr10rs1-6.6.git}"
 KERNEL_BRANCH="${KERNEL_BRANCH:-tr10rs1-6.6}"
-# Pinned exact commit SHA (tag tr10rs1-6.6-r1 over Darkmatter-kernel crimson @ 447ff15184f6dd2e0d010f7fba9af1d886bd7443)
-KERNEL_COMMIT="${KERNEL_COMMIT:-a6107d96db5ff911247b26dc83e787eb36e4d27b}"
+# Pinned exact commit SHA (tag tr10rs1-6.6-r2 over Darkmatter-kernel crimson @ 447ff15184f6dd2e0d010f7fba9af1d886bd7443)
+KERNEL_COMMIT="${KERNEL_COMMIT:-586078ef160639d45fa8b9ea4ff7d5ad7c2a197f}"
 
 mkdir -p "$OUT_DIR" "$(dirname "$LINUX_DIR")"
 
