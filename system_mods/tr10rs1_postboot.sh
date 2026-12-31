@@ -10,6 +10,8 @@ stop powerbtnd 2>/dev/null || true
 # Reducir escrituras innecesarias en eMMC (/data) y fijar GPU Bay Trail mínima en RP1 (312 MHz)
 mount -o remount,noatime,nodiratime,commit=60 /data 2>/dev/null || true
 echo 312 > /sys/class/drm/card0/gt_min_freq_mhz 2>/dev/null || true
+_sfpid=$(pidof surfaceflinger 2>/dev/null)
+[ -n "$_sfpid" ] && echo "$_sfpid" > /dev/cpuset/foreground/tasks 2>/dev/null || true
 
 # 1) Activar USB ConfigFS (ADB) INMEDIATAMENTE (antes del loop de settings) con detección dinámica de UDC
 setprop service.adb.tcp.port 5555
@@ -63,6 +65,14 @@ while [ $i -lt 60 ]; do
             setprop persist.sys.timezone America/Caracas
             settings put global tr10rs1_go_init 5
         fi
+        if [ "$(settings get global tr10rs1_go_init_v6)" != "1" ]; then
+            settings put global window_animation_scale 0.25
+            settings put global transition_animation_scale 0.25
+            settings put global animator_duration_scale 0.35
+            settings put secure screensaver_enabled 0
+            settings put global wifi_networks_available_notification_on 0
+            settings put global tr10rs1_go_init_v6 1
+        fi
         # Desactivar WebView multiprocess de forma real en WebViewUpdateService (detiene webview_zygote32: ~12.5 MB PSS)
         cmd webviewupdate disable-multiprocess >/dev/null 2>&1 || true
         # Conceder permisos de almacenamiento a Galería AOSP (Gallery3d targetSdk>=23 sin diálogo runtime)
@@ -86,6 +96,14 @@ done
 # Reasegurar ADB TCP 5555 + USB, Intel Houdini (ARMv7) y desactivar power_save de Wi-Fi
 setprop service.adb.tcp.port 5555
 iw dev wlan0 set power_save off 2>/dev/null || true
+# Reaplicar power_save off tras asociación inicial de wpa_supplicant (evita que cfg80211 reactive PS en RTL8723BS)
+(sleep 15; iw dev wlan0 set power_save off 2>/dev/null || true; sleep 25; iw dev wlan0 set power_save off 2>/dev/null || true) &
+# Limpiar WdtCounter UEFI (evita acumulación del contador del watchdog de BIOS)
+if [ -d /sys/firmware/efi/efivars ]; then
+    mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+    WDT_VAR="/sys/firmware/efi/efivars/WdtCounter-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
+    [ -e "$WDT_VAR" ] && printf '\x07\x00\x00\x00\x00\x00\x00\x00' > "$WDT_VAR" 2>/dev/null || true
+fi
 if [ "$(getprop persist.sys.nativebridge)" != "1" ]; then
     setprop persist.sys.nativebridge 1
 fi

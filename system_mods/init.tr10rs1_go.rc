@@ -53,23 +53,33 @@ on boot
     write /proc/sys/vm/swappiness 60
     write /proc/sys/vm/page-cluster 0
     write /proc/sys/vm/vfs_cache_pressure 120
-    write /proc/sys/vm/extra_free_kbytes 16384
+    write /proc/sys/vm/extra_free_kbytes 32768
     write /proc/sys/vm/watermark_scale_factor 150
     write /proc/sys/vm/dirty_background_ratio 3
     write /proc/sys/vm/dirty_ratio 10
     write /proc/sys/vm/dirty_writeback_centisecs 500
     write /sys/kernel/mm/lru_gen/min_ttl_ms 1000
 
-    # eMMC menor latencia (mq-deadline + read_ahead 64KB, cubre mmcblk0/1/2 independientemente del orden de probe)
+    # eMMC menor latencia (mq-deadline + read_ahead 64KB + nr_requests 32, cubre mmcblk0/1/2)
     write /sys/block/mmcblk0/queue/scheduler mq-deadline
     write /sys/block/mmcblk0/queue/read_ahead_kb 64
+    write /sys/block/mmcblk0/queue/nr_requests 32
     write /sys/block/mmcblk0/queue/iostats 0
     write /sys/block/mmcblk1/queue/scheduler mq-deadline
     write /sys/block/mmcblk1/queue/read_ahead_kb 64
+    write /sys/block/mmcblk1/queue/nr_requests 32
     write /sys/block/mmcblk1/queue/iostats 0
     write /sys/block/mmcblk2/queue/scheduler mq-deadline
     write /sys/block/mmcblk2/queue/read_ahead_kb 64
+    write /sys/block/mmcblk2/queue/nr_requests 32
     write /sys/block/mmcblk2/queue/iostats 0
+
+    # Aislamiento cpuset en 4 núcleos Atom Z3735F: UI/foreground en 0-3, system-bg en 0-1, background en núcleo 0
+    write /dev/cpuset/top-app/cpus 0-3
+    write /dev/cpuset/foreground/cpus 0-3
+    write /dev/cpuset/foreground/boost/cpus 0-3
+    write /dev/cpuset/system-background/cpus 0-1
+    write /dev/cpuset/background/cpus 0
 
     # Permitir Turbo Burst nativo del Atom Z3735F (hasta 1.83 GHz; control térmico Intel gestiona el límite)
     write /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 1833000
